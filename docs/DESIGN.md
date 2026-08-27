@@ -1,0 +1,245 @@
+# PitchDesk — Locked Design
+
+**One-line:** An outreach workspace for job seekers — keep role-specific pitches and resumes in one place, and send them from your own email address in two clicks.
+
+Status: **LOCKED** as of 2026-08-24. Every decision below was confirmed by the product owner. Changes go through a new revision, not an edit.
+
+---
+
+## 1. Decisions of record
+
+| # | Decision | Choice |
+|---|---|---|
+| 1 | Product name | **PitchDesk** |
+| 2 | Repo | Single public GitHub repo, monorepo, one deployable container |
+| 3 | Backend | ASP.NET Core (.NET 10 LTS), C# |
+| 4 | Frontend | React 19 + TypeScript + Vite, served from the API's `wwwroot` |
+| 5 | Database | Azure SQL Database — **free offer** (100k vCore-sec + 32 GB / month, perpetual) |
+| 6 | Schema versioning | **EF Core code-first migrations**, applied in the release pipeline as a generated **idempotent SQL script** (never migrate-on-startup) |
+| 7 | Identity | **Microsoft Entra External ID** (CIAM external tenant), free ≤50k MAU. Local email + password accounts, admin-provisioned |
+| 8 | Hosting | **Azure Container Apps**, Consumption profile, scale 0→2 |
+| 9 | Public URL | Azure-provided `*.azurecontainerapps.io` (free managed TLS). Custom domain deferred |
+| 10 | Container registry | **GitHub Container Registry (ghcr.io)**, public image — free. Not ACR (Basic is ~$5/mo) |
+| 11 | CI/CD | Azure DevOps (`dev.azure.com/GenCodes`) pulling from GitHub |
+| 12 | Email sending | **Per-address SMTP credentials** (Gmail App Password etc.), AES-256-GCM encrypted at rest |
+| 13 | Secret storage | AES-GCM with a key held in Container Apps secrets. No Key Vault (keeps cost at exactly $0) |
+| 14 | User provisioning | **Manual** — admin creates the Entra user in the portal; the app tracks the request. No high-privilege Graph secret in the app |
+| 15 | Merge fields | **Not in v1.** Bodies are generic |
+
+### The only non-zero cost
+Nothing. Every component above sits inside a perpetual free allowance. A custom domain would be the first paid item (~$1–12/year) whenever you want one.
+
+---
+
+## 2. Domain model
+
+```
+AppUser  1───*  EmailAccount        (sender identities — belong to the USER)
+AppUser  1───*  Profile             (a role you apply for: ".NET Developer")
+Profile  1───1  Resume              (stored inline on Profile; exactly one)
+Profile  1───*  Template            (one flagged IsDefault at any time)
+AppUser  1───*  SentEmail           (send log, metadata only)
+                AccessRequest       (standalone; public signup queue)
+```
+
+### AppUser
+| Column | Type | Notes |
+|---|---|---|
+| Id | uniqueidentifier PK | |
+| EntraObjectId | nvarchar(64) UNIQUE | `oid` claim from Entra |
+| Email | nvarchar(256) UNIQUE | |
+| DisplayName | nvarchar(200) | |
+| IsActive | bit | admin can disable without deleting |
+| CreatedUtc / LastLoginUtc | datetime2 | |
+
+Rows are created **lazily on first successful sign-in** (upsert from token claims). Admin status is not stored here — see §4.
+
+### EmailAccount — sender identities
+| Column | Type | Notes |
+|---|---|---|
+| Id | uniqueidentifier PK | |
+| UserId | FK → AppUser | cascade delete |
+| EmailAddress | nvarchar(256) | unique per user |
+| DisplayName | nvarchar(200) | the "From" name recipients see |
+| SmtpHost / SmtpPort / UseStartTls | | defaults `smtp.gmail.com` / 587 / true |
+| SmtpUsername | nvarchar(256) | usually same as EmailAddress |
+| PasswordCipher | varbinary(max) | AES-256-GCM: nonce ‖ tag ‖ ciphertext |
+| IsDefault | bit | at most one true per user, enforced in a transaction |
+| LastVerifiedUtc | datetime2 | set by "Test connection" |
+
+**The plaintext app password is never returned by any API.** Once saved it is write-only; the UI shows `••••••••` and offers Replace.
+
+### Profile
+| Column | Type | Notes |
+|---|---|---|
+| Id | uniqueidentifier PK | |
+| UserId | FK → AppUser | |
+| Name | nvarchar(120) | unique per user, e.g. "Senior .NET Engineer" |
+| ResumeFileName / ResumeContentType | nvarchar | |
+| ResumeContent | varbinary(max) | ≤ 10 MB, pdf/doc/docx only |
+| ResumeSizeBytes | int | |
+| ResumeUpdatedUtc | datetime2 | |
+
+One resume per profile, downloadable for review and replaceable by re-upload. A profile with no resume is legal — sends from it simply carry no attachment, and the compose screen warns you.
+
+### Template
+| Column | Type | Notes |
+|---|---|---|
+| Id | uniqueidentifier PK | |
+| ProfileId | FK → Profile | cascade delete |
+| Name | nvarchar(120) | unique per profile |
+| Subject | nvarchar(300) | |
+| BodyHtml | nvarchar(max) | sanitised on write |
+| IsDefault | bit | at most one true per profile |
+| CreatedUtc / UpdatedUtc | | |
+
+### SentEmail — deliberately lean
+Per decision #13: recipients, subject, identifiers, and a flag — **no body copy**.
+
+| Column | Type | Notes |
+|---|---|---|
+| Id | uniqueidentifier PK | |
+| UserId / EmailAccountId / ProfileId / TemplateId | FK | template FK nullable (template may be deleted later) |
+| ToAddresses / CcAddresses / BccAddresses | nvarchar(max) | normalised, semicolon-joined |
+| RecipientCount | int | for the daily-cap guard |
+| Subject | nvarchar(300) | as actually sent |
+| WasEdited | bit | true if subject or body differed from the saved template |
+| HadResume | bit | |
+| Status | tinyint | Sent / Failed |
+| ErrorMessage | nvarchar(1000) | null on success |
+| SentUtc | datetime2 | indexed with UserId |
+
+Storage cost is roughly 1 KB per send — thousands of sends stay far inside the 32 GB free allowance.
+
+### AccessRequest — public signup queue
+`Id, Email, Note, Status (Pending/Approved/Rejected), RequestedUtc, HandledUtc, HandledByUserId, SourceIpHash`
+
+---
+
+## 3. Screens
+
+**Public**
+- `/` — landing page: what PitchDesk does, the aspiration mark (inline SVG), Sign in, Request access
+- `/request-access` — email + optional note. Honeypot field + IP rate limit. Emails the admin and queues the row
+
+**Signed in** (left nav)
+- **Profiles** — list, create, rename, delete. Resume upload / download / replace. Template count per profile
+- **Templates** — grouped by profile. TipTap rich-text editor with links, bold/italic, lists, headings. Name, subject, body. Set default
+- **EmailAssist** — the compose screen (§5)
+- **History** — sent log, filterable by profile and date, with an "already contacted" lookup by address
+- **Admin** (admins only) — pending access requests, provisioning checklist, user list with enable/disable
+
+Adding Profiles, History and Admin to the original two-tab menu was confirmed in requirements review.
+
+---
+
+## 4. Authentication & authorization
+
+Entra External ID hosts the sign-in page; PitchDesk never sees a password.
+
+```
+React (MSAL) ──redirect──► External ID hosted page
+             ◄──id+access token──
+React ──Bearer access token──► API  (JwtBearer validates issuer, audience, signature)
+API  ──upsert AppUser from oid/email claims──► Azure SQL
+```
+
+- **SPA app registration** in the external tenant — redirect URI = the Container Apps URL, SPA platform, PKCE.
+- **API app registration** exposing scope `access_as_user`. The SPA requests that scope.
+- **Admin** is decided by configuration, not by data: `Admin__Emails` holds a semicolon-separated allowlist (starting with `myassistadmin@gmail.com`). An `IsAdmin` claim is computed per request. This avoids setting up Entra app roles for a handful of users and means admin rights cannot be escalated by editing the database.
+- Self-service sign-up is **disabled** in the user flow, so the only way in is an admin-created account.
+
+---
+
+## 5. The send pipeline
+
+Compose screen inputs: sender email account · profile · template · TO / CC / BCC · subject · body.
+
+1. Choosing a profile loads its templates; choosing a template fills subject and body. Both remain **editable for this send only** — edits never write back to the template, and set `WasEdited = true` in the log.
+2. TO/CC/BCC accept comma **or** semicolon separated lists, plus newlines. Addresses are trimmed, de-duplicated case-insensitively, and validated; invalid entries are shown inline before send is allowed.
+3. One single message is sent, with all TO recipients visible to each other, CC visible, BCC hidden.
+4. The profile's resume is attached automatically when present.
+5. Sending: MailKit → the account's SMTP host, STARTTLS, credentials decrypted in memory only, never logged.
+6. A `SentEmail` row is written on both success and failure.
+
+**Guards**
+- Soft daily cap of 400 recipients per email account per rolling 24 h, warning at 300 (Gmail's real limit is ~500/day; hitting it gets the account temporarily locked out of SMTP).
+- Duplicate warning: if any recipient was emailed by this user in the last 30 days, the UI says so and asks for confirmation — it does not block.
+- HTML body sanitised server-side before send and before storage.
+
+---
+
+## 6. Runtime shape
+
+One container, one process:
+
+```
+Dockerfile (multi-stage)
+  stage 1  node:22-alpine   → npm ci && npm run build      → dist/
+  stage 2  dotnet/sdk:10.0  → dotnet publish -c Release    → /app
+  stage 3  dotnet/aspnet:10.0-alpine  ← /app + dist/ into wwwroot
+```
+
+The API serves `/api/*` and falls through to `index.html` for every other path (SPA routing). Health probe at `/healthz` — a shallow check that does **not** touch the database, so probes never wake the paused SQL instance.
+
+**Container Apps settings**
+- Consumption profile, 0.25 vCPU / 0.5 GiB
+- `minReplicas: 0`, `maxReplicas: 2`, HTTP scale rule at 30 concurrent requests
+- Ingress external, target port 8080, HTTPS only
+
+Scale-to-zero is required, not optional: at 0.25 vCPU the 180,000 vCPU-second monthly grant covers roughly 200 hours of running time. Always-on would exceed it about 3.6×.
+
+**Expected cold path:** container wake ~5–15 s, plus Azure SQL serverless resume ~30–60 s if the database auto-paused. Worst case the first request after a long idle takes about a minute; everything after that is warm.
+
+---
+
+## 7. Configuration keys
+
+Set as Container Apps environment variables; the four marked ● are **secrets**.
+
+| Key | Example |
+|---|---|
+| `ConnectionStrings__Sql` ● | Azure SQL connection string |
+| `Entra__Authority` | `https://<tenant>.ciamlogin.com/<tenantId>/v2.0` |
+| `Entra__Audience` | API app registration client ID |
+| `Entra__SpaClientId` | SPA app registration client ID |
+| `Security__EncryptionKey` ● | base64 32-byte AES key |
+| `Admin__Emails` | `myassistadmin@gmail.com` |
+| `AdminMail__Host` / `Port` | `smtp.gmail.com` / `587` |
+| `AdminMail__Address` | `myassistadmin@gmail.com` |
+| `AdminMail__AppPassword` ● | 16-char Gmail App Password |
+| `Send__DailyRecipientCap` | `400` |
+
+`Security__EncryptionKey` is generated once and must never change — rotating it makes every stored SMTP password unreadable. Rotation procedure is in SETUP.md.
+
+---
+
+## 8. CI/CD
+
+`azure-pipelines.yml`, triggered on push to `main` of the GitHub repo:
+
+1. `npm ci && npm run build` (fails the build on TypeScript errors)
+2. `dotnet publish` and `dotnet ef migrations script --idempotent` → publish the `.sql` as an artifact
+3. `docker build` → push `ghcr.io/sujithgundlapalli/pitchdesk:$(Build.BuildId)` and `:latest`
+4. Release stage: apply the idempotent SQL against Azure SQL, then `az containerapp update --image`
+
+Free grant: 1 Microsoft-hosted parallel job, 1,800 minutes/month, unlocked by linking the DevOps organization to the Azure subscription. Paid parallel jobs stay at 0.
+
+Single environment (production). No staging — a second environment would roughly double the pressure on both free allowances.
+
+---
+
+## 9. Cost guardrails
+
+- Azure SQL free offer left on its default: **auto-pause when the monthly limit is reached** rather than continue-and-bill. That choice is one-way — switching to billed cannot be undone.
+- Budget alert at **80%** of the free vCore-second allowance, emailed to the admin address.
+- Subscription-level budget of $1 with an alert, as a backstop against anything drifting out of a free tier.
+
+---
+
+## 10. Known limits, stated plainly
+
+- Gmail free accounts cap around 500 recipients per day. PitchDesk warns before you get there but cannot raise the ceiling.
+- Mail is sent by real SMTP from your own mailbox, so deliverability is your mailbox's reputation — which is the point, and is why a relay service was rejected.
+- No merge fields in v1. Every recipient of one send receives an identical body.
+- The send is synchronous: no queue, no retry. A failure is reported immediately and logged, and you press send again.

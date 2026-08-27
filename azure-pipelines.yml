@@ -1,0 +1,176 @@
+# PitchDesk - build, migrate, deploy.
+#
+# Prerequisites (see docs/SETUP.md §9):
+#   - Organization billing linked, so the free parallel job grant applies
+#   - Service connections:  github-sujithgundlapalli, azure-pitchdesk
+#   - Variable group 'pitchdesk-prod' with ghcrUser, ghcrToken (secret),
+#     sqlConnectionString (secret), containerAppName, resourceGroup, sqlServerName, ghcrImage
+
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    exclude:
+      - docs/**
+      - '**/*.md'
+
+pr: none
+
+variables:
+  - group: pitchdesk-prod
+  - name: dotnetVersion
+    value: '10.0.x'
+  - name: nodeVersion
+    value: '22.x'
+
+stages:
+  # ------------------------------------------------------------------ build
+  - stage: Build
+    displayName: Build and publish image
+    jobs:
+      - job: BuildImage
+        displayName: Build
+        pool:
+          vmImage: ubuntu-latest
+
+        steps:
+          - checkout: self
+            fetchDepth: 1
+
+          - task: UseDotNet@2
+            displayName: Install .NET SDK
+            inputs:
+              packageType: sdk
+              version: $(dotnetVersion)
+
+          - task: NodeTool@0
+            displayName: Install Node
+            inputs:
+              versionSpec: $(nodeVersion)
+
+          # Typecheck and build the SPA on its own first, so a front-end error
+          # fails fast with a readable message instead of inside a docker layer.
+          - script: |
+              set -e
+              npm ci
+              npm run build
+            workingDirectory: src/PitchDesk.Web
+            displayName: Build the SPA
+
+          - script: dotnet build src/PitchDesk.Api/PitchDesk.Api.csproj -c Release
+            displayName: Build the API
+
+          # Kept as a build artifact for the record. The deploy stage applies changes
+          # with 'dotnet ef database update', which handles the GO batches itself.
+          - script: |
+              set -e
+              dotnet tool install --global dotnet-ef --version 10.* || dotnet tool update --global dotnet-ef --version 10.*
+              export PATH="$PATH:$HOME/.dotnet/tools"
+              mkdir -p $(Build.ArtifactStagingDirectory)/db
+              # --connection is passed even though nothing is executed: the tool builds
+              # the application host, and UseSqlServer rejects an empty string.
+              dotnet ef migrations script --idempotent \
+                --project src/PitchDesk.Api/PitchDesk.Api.csproj \
+                --connection "$(sqlConnectionString)" \
+                --output $(Build.ArtifactStagingDirectory)/db/migrate.sql
+            displayName: Generate idempotent migration script
+
+          - publish: $(Build.ArtifactStagingDirectory)/db
+            artifact: db
+            displayName: Publish migration script
+
+          - script: |
+              set -e
+              echo "$(ghcrToken)" | docker login ghcr.io -u "$(ghcrUser)" --password-stdin
+              docker build -t $(ghcrImage):$(Build.BuildId) -t $(ghcrImage):latest .
+              docker push $(ghcrImage):$(Build.BuildId)
+              docker push $(ghcrImage):latest
+            displayName: Build and push the container image
+
+  # ------------------------------------------------------------------ deploy
+  - stage: Deploy
+    displayName: Migrate and deploy
+    dependsOn: Build
+    condition: succeeded()
+    jobs:
+      - deployment: DeployProd
+        displayName: Production
+        environment: pitchdesk-prod
+        pool:
+          vmImage: ubuntu-latest
+
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                  fetchDepth: 1
+
+                - task: UseDotNet@2
+                  inputs:
+                    packageType: sdk
+                    version: $(dotnetVersion)
+
+                # Hosted agents get a fresh public IP each run. "Allow Azure services"
+                # usually covers them, but opening an explicit rule removes the doubt.
+                - task: AzureCLI@2
+                  displayName: Open SQL firewall for this agent
+                  inputs:
+                    azureSubscription: azure-pitchdesk
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      set -e
+                      AGENT_IP=$(curl -s https://api.ipify.org)
+                      echo "Agent IP: $AGENT_IP"
+                      az sql server firewall-rule create \
+                        --resource-group "$(resourceGroup)" \
+                        --server "$(sqlServerName)" \
+                        --name "devops-agent-$(Build.BuildId)" \
+                        --start-ip-address "$AGENT_IP" \
+                        --end-ip-address "$AGENT_IP" \
+                        --output none
+
+                - script: |
+                    set -e
+                    dotnet tool install --global dotnet-ef --version 10.* || dotnet tool update --global dotnet-ef --version 10.*
+                    export PATH="$PATH:$HOME/.dotnet/tools"
+                    dotnet ef database update \
+                      --project src/PitchDesk.Api/PitchDesk.Api.csproj \
+                      --connection "$(sqlConnectionString)"
+                  displayName: Apply migrations
+
+                - task: AzureCLI@2
+                  displayName: Deploy the new image
+                  inputs:
+                    azureSubscription: azure-pitchdesk
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      set -e
+                      az containerapp update \
+                        --name "$(containerAppName)" \
+                        --resource-group "$(resourceGroup)" \
+                        --image "$(ghcrImage):$(Build.BuildId)" \
+                        --output none
+
+                      FQDN=$(az containerapp show --name "$(containerAppName)" \
+                        --resource-group "$(resourceGroup)" \
+                        --query properties.configuration.ingress.fqdn -o tsv)
+                      echo "Deployed to https://$FQDN"
+
+                # Always tidy up, even if the migration or deploy failed.
+                - task: AzureCLI@2
+                  displayName: Close SQL firewall
+                  condition: always()
+                  inputs:
+                    azureSubscription: azure-pitchdesk
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      az sql server firewall-rule delete \
+                        --resource-group "$(resourceGroup)" \
+                        --server "$(sqlServerName)" \
+                        --name "devops-agent-$(Build.BuildId)" \
+                        --output none || true

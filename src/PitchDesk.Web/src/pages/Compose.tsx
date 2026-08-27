@@ -1,0 +1,340 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { api, ApiError } from '../api/client'
+import type { EmailAccount, Profile, SendPreflight, SendResult, Template } from '../api/types'
+import { RichTextEditor } from '../components/RichTextEditor'
+import { useToast } from '../components/Toast'
+
+export function Compose() {
+  const toast = useToast()
+
+  const [accounts, setAccounts] = useState<EmailAccount[]>([])
+  const [profiles, setProfiles] = useState<Profile[]>([])
+  const [templates, setTemplates] = useState<Template[]>([])
+  const [loading, setLoading] = useState(true)
+
+  const [accountId, setAccountId] = useState('')
+  const [profileId, setProfileId] = useState('')
+  const [templateId, setTemplateId] = useState('')
+
+  const [to, setTo] = useState('')
+  const [cc, setCc] = useState('')
+  const [bcc, setBcc] = useState('')
+  const [subject, setSubject] = useState('')
+  const [body, setBody] = useState('<p></p>')
+  const [attachResume, setAttachResume] = useState(true)
+
+  const [preflight, setPreflight] = useState<SendPreflight | null>(null)
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [result, setResult] = useState<SendResult | null>(null)
+
+  // Set when the user has been shown the duplicate warning and pressed send anyway.
+  const [duplicatesAcknowledged, setDuplicatesAcknowledged] = useState(false)
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const [loadedAccounts, loadedProfiles, loadedTemplates] = await Promise.all([
+          api<EmailAccount[]>('/api/email-accounts'),
+          api<Profile[]>('/api/profiles'),
+          api<Template[]>('/api/templates'),
+        ])
+
+        setAccounts(loadedAccounts)
+        setProfiles(loadedProfiles)
+        setTemplates(loadedTemplates)
+
+        setAccountId(loadedAccounts.find((a) => a.isDefault)?.id ?? loadedAccounts[0]?.id ?? '')
+        setProfileId(loadedProfiles[0]?.id ?? '')
+      } catch (problem) {
+        toast.error(problem instanceof Error ? problem.message : 'Could not load the compose screen.')
+      } finally {
+        setLoading(false)
+      }
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const profile = useMemo(() => profiles.find((p) => p.id === profileId), [profiles, profileId])
+
+  const profileTemplates = useMemo(
+    () => templates.filter((t) => t.profileId === profileId),
+    [templates, profileId],
+  )
+
+  // Switching profile picks that profile's default template and loads it.
+  useEffect(() => {
+    const preferred = profileTemplates.find((t) => t.isDefault) ?? profileTemplates[0]
+    setTemplateId(preferred?.id ?? '')
+  }, [profileTemplates])
+
+  useEffect(() => {
+    const template = templates.find((t) => t.id === templateId)
+    if (template) {
+      setSubject(template.subject)
+      setBody(template.bodyHtml)
+    }
+  }, [templateId, templates])
+
+  useEffect(() => {
+    setAttachResume(Boolean(profile?.hasResume))
+  }, [profile])
+
+  // Preflight runs as the recipient boxes settle, not on every keystroke.
+  const preflightTimer = useRef<number | null>(null)
+
+  const runPreflight = useCallback(() => {
+    if (!accountId || (!to.trim() && !cc.trim() && !bcc.trim())) {
+      setPreflight(null)
+      return
+    }
+
+    void (async () => {
+      try {
+        setPreflight(await api<SendPreflight>('/api/send/preflight', {
+          method: 'POST',
+          body: { emailAccountId: accountId, to, cc: cc || null, bcc: bcc || null },
+        }))
+      } catch {
+        setPreflight(null)
+      }
+    })()
+  }, [accountId, to, cc, bcc])
+
+  useEffect(() => {
+    if (preflightTimer.current) window.clearTimeout(preflightTimer.current)
+    preflightTimer.current = window.setTimeout(runPreflight, 450)
+    return () => {
+      if (preflightTimer.current) window.clearTimeout(preflightTimer.current)
+    }
+  }, [runPreflight])
+
+  useEffect(() => {
+    setDuplicatesAcknowledged(false)
+  }, [to, cc, bcc])
+
+  const hasUnacknowledgedDuplicates =
+    (preflight?.duplicates.length ?? 0) > 0 && !duplicatesAcknowledged
+
+  const canSend =
+    Boolean(accountId) &&
+    Boolean(profileId) &&
+    Boolean(subject.trim()) &&
+    (preflight?.validAddresses.length ?? 0) > 0 &&
+    (preflight?.invalidAddresses.length ?? 0) === 0 &&
+    !preflight?.overCap &&
+    !sending
+
+  async function send() {
+    if (hasUnacknowledgedDuplicates) {
+      setDuplicatesAcknowledged(true)
+      toast.show('Some of these people have heard from you recently. Press send again to go ahead.')
+      return
+    }
+
+    setSending(true)
+    setError(null)
+    setResult(null)
+
+    try {
+      const response = await api<SendResult>('/api/send', {
+        method: 'POST',
+        body: {
+          emailAccountId: accountId,
+          profileId,
+          templateId: templateId || null,
+          to,
+          cc: cc || null,
+          bcc: bcc || null,
+          subject,
+          bodyHtml: body,
+          attachResume,
+          confirmedDuplicates: duplicatesAcknowledged || (preflight?.duplicates.length ?? 0) === 0,
+        },
+      })
+
+      setResult(response)
+      toast.success(`Sent to ${response.recipientCount} recipient${response.recipientCount === 1 ? '' : 's'}.`)
+      setTo('')
+      setCc('')
+      setBcc('')
+      setPreflight(null)
+    } catch (problem) {
+      setError(problem instanceof ApiError ? problem.message : 'The email could not be sent.')
+    } finally {
+      setSending(false)
+    }
+  }
+
+  if (loading) {
+    return <div className="row"><div className="spinner" /> <span className="muted">Loading…</span></div>
+  }
+
+  if (accounts.length === 0 || profiles.length === 0) {
+    return (
+      <>
+        <div className="page-head"><h1>EmailAssist</h1></div>
+        <div className="empty">
+          <h3>Two things first</h3>
+          <p>
+            You need {accounts.length === 0 && 'a sender email address'}
+            {accounts.length === 0 && profiles.length === 0 && ' and '}
+            {profiles.length === 0 && 'a profile'} before you can send anything.
+          </p>
+          <div className="row" style={{ justifyContent: 'center' }}>
+            {accounts.length === 0 && <Link className="btn btn-primary" to="/app/senders">Add a sender email</Link>}
+            {profiles.length === 0 && <Link className="btn" to="/app/profiles">Create a profile</Link>}
+          </div>
+        </div>
+      </>
+    )
+  }
+
+  return (
+    <>
+      <div className="page-head">
+        <h1>EmailAssist</h1>
+        <p>Pick who it comes from, which role you are pitching, and who it goes to.</p>
+      </div>
+
+      <div className="card card-pad stack">
+        <div className="field-row">
+          <div>
+            <label htmlFor="from">From</label>
+            <select id="from" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+              {accounts.map((account) => (
+                <option key={account.id} value={account.id}>
+                  {account.displayName} &lt;{account.emailAddress}&gt;
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="profile">Profile</label>
+            <select id="profile" value={profileId} onChange={(e) => setProfileId(e.target.value)}>
+              {profiles.map((item) => (
+                <option key={item.id} value={item.id}>{item.name}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="template">Template</label>
+            <select id="template" value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
+              {profileTemplates.length === 0 && <option value="">No templates for this profile</option>}
+              {profileTemplates.map((template) => (
+                <option key={template.id} value={template.id}>
+                  {template.name}{template.isDefault ? ' (default)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="field-row">
+          <div>
+            <label htmlFor="to">To</label>
+            <textarea
+              id="to"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+              placeholder="recruiter@company.com, hiring@other.com"
+              style={{ minHeight: 66 }}
+            />
+          </div>
+          <div>
+            <label htmlFor="cc">Cc</label>
+            <textarea id="cc" value={cc} onChange={(e) => setCc(e.target.value)} style={{ minHeight: 66 }} />
+          </div>
+          <div>
+            <label htmlFor="bcc">Bcc</label>
+            <textarea id="bcc" value={bcc} onChange={(e) => setBcc(e.target.value)} style={{ minHeight: 66 }} />
+          </div>
+        </div>
+        <div className="hint" style={{ marginTop: '-0.5rem' }}>
+          Commas, semicolons or one per line — all of them work. Everyone in To and Cc can see each other.
+        </div>
+
+        {preflight && (
+          <div className="stack" style={{ gap: '0.5rem' }}>
+            <div className="row small" style={{ flexWrap: 'wrap' }}>
+              <span className="pill pill-accent">{preflight.recipientCount} recipient{preflight.recipientCount === 1 ? '' : 's'}</span>
+              <span className="pill">{preflight.sentInLast24Hours} of {preflight.dailyCap} sent in 24h</span>
+            </div>
+
+            {preflight.invalidAddresses.length > 0 && (
+              <div className="notice notice-error">
+                <strong>Not valid addresses:</strong> {preflight.invalidAddresses.join(', ')}
+              </div>
+            )}
+
+            {preflight.overCap && (
+              <div className="notice notice-error">
+                This would push past the {preflight.dailyCap}-recipient daily cap for this address.
+                Send fewer now, or use a different sender.
+              </div>
+            )}
+
+            {preflight.duplicates.length > 0 && (
+              <div className="notice notice-warn">
+                <strong>Already contacted:</strong>{' '}
+                {preflight.duplicates.map((duplicate) => (
+                  <span key={duplicate.address}>
+                    {duplicate.address} ({new Date(duplicate.lastSentUtc).toLocaleDateString()}, {duplicate.profileName}){' '}
+                  </span>
+                ))}
+                {duplicatesAcknowledged && <em> — acknowledged, sending anyway.</em>}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div>
+          <label htmlFor="subject">Subject</label>
+          <input id="subject" type="text" maxLength={300} value={subject} onChange={(e) => setSubject(e.target.value)} />
+        </div>
+
+        <div>
+          <label>Body</label>
+          <RichTextEditor value={body} onChange={setBody} placeholder="Your pitch" />
+          <div className="hint">Edits here apply to this send only. The saved template stays as it is.</div>
+        </div>
+
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={attachResume}
+            disabled={!profile?.hasResume}
+            onChange={(e) => setAttachResume(e.target.checked)}
+          />
+          {profile?.hasResume
+            ? <>Attach <strong>{profile.resumeFileName}</strong></>
+            : <>No resume on this profile — <Link to="/app/profiles">upload one</Link></>}
+        </label>
+
+        {error && <div className="notice notice-error">{error}</div>}
+
+        {result && (
+          <div className="notice notice-success">
+            Sent to {result.recipientCount} recipient{result.recipientCount === 1 ? '' : 's'}
+            {result.hadResume ? ' with the resume attached' : ''}. It is in your{' '}
+            <Link to="/app/history">history</Link> and your mailbox's Sent folder.
+          </div>
+        )}
+
+        <div className="row-between">
+          <span className="small muted">
+            {hasUnacknowledgedDuplicates
+              ? 'Press send once to confirm the duplicates, again to go ahead.'
+              : 'Send a copy to yourself first by putting your own address in To.'}
+          </span>
+          <button className="btn btn-primary btn-lg" onClick={() => void send()} disabled={!canSend}>
+            {sending ? 'Sending…' : hasUnacknowledgedDuplicates ? 'Send anyway' : 'Send'}
+          </button>
+        </div>
+      </div>
+    </>
+  )
+}
