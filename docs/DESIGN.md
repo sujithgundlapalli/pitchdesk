@@ -147,7 +147,11 @@ API  ──upsert AppUser from oid/email claims──► Azure SQL
 - **SPA app registration** in the external tenant — redirect URI = the Container Apps URL, SPA platform, PKCE.
 - **API app registration** exposing scope `access_as_user`. The SPA requests that scope.
 - **Admin** is decided by configuration, not by data: `Admin__Emails` holds a semicolon-separated allowlist (starting with `myassistadmin@gmail.com`). An `IsAdmin` claim is computed per request. This avoids setting up Entra app roles for a handful of users and means admin rights cannot be escalated by editing the database.
-- Self-service sign-up is **disabled** in the user flow, so the only way in is an admin-created account.
+- **Entra authenticates; PitchDesk authorises.** A valid token is not sufficient: on first sign-in
+  the address must match an *Approved* `AccessRequest` or appear in `Admin__Emails`, or the request
+  is refused with 403 and no `AppUser` row is created. This holds regardless of the tenant's
+  sign-up setting — which matters, because the Graph call that disables sign-up is blocked for a
+  personal Microsoft account acting as tenant admin (error 530035).
 
 ---
 
@@ -177,10 +181,14 @@ One container, one process:
 Dockerfile (multi-stage)
   stage 1  node:22-alpine   → npm ci && npm run build      → dist/
   stage 2  dotnet/sdk:10.0  → dotnet publish -c Release    → /app
-  stage 3  dotnet/aspnet:10.0-alpine  ← /app + dist/ into wwwroot
+  stage 3  dotnet/aspnet:10.0         ← /app + dist/ into wwwroot
 ```
 
 The API serves `/api/*` and falls through to `index.html` for every other path (SPA routing). Health probe at `/healthz` — a shallow check that does **not** touch the database, so probes never wake the paused SQL instance.
+
+Debian rather than Alpine at the runtime stage, and `InvariantGlobalization` left off:
+`Microsoft.Data.SqlClient` needs ICU and throws `Globalization Invariant Mode is not supported`
+on the first connection without it.
 
 **Container Apps settings**
 - Consumption profile, 0.25 vCPU / 0.5 GiB

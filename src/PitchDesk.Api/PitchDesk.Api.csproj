@@ -5,7 +5,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>PitchDesk.Api</RootNamespace>
-    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Must stay false: Microsoft.Data.SqlClient throws
+         "Globalization Invariant Mode is not supported" without ICU. -->
+    <InvariantGlobalization>false</InvariantGlobalization>
     <UserSecretsId>pitchdesk-api</UserSecretsId>
   </PropertyGroup>
 
@@ -18,7 +20,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="MailKit" Version="4.8.0" />
-    <PackageReference Include="Ganss.Xss" Version="8.0.8" />
+    <PackageReference Include="HtmlSanitizer" Version="8.0.601" />
   </ItemGroup>
 
 </Project>

@@ -52,6 +52,26 @@ public sealed class CurrentUserAccessor(
 
         if (user is null)
         {
+            // Entra will authenticate anyone holding an account in the tenant. PitchDesk
+            // additionally requires the address to have been approved here first, so an
+            // account created in the directory by any other route - self-service sign-up
+            // included - still cannot get in.
+            var isAdminEmail = adminOptions.Value.IsAdmin(email);
+
+            var isApproved = email is not null && await db.AccessRequests.AnyAsync(
+                r => r.Email == email && r.Status == AccessRequestStatus.Approved, ct);
+
+            if (!isAdminEmail && !isApproved)
+            {
+                logger.LogWarning(
+                    "Refused first sign-in for {Identity} - no approved access request.",
+                    email ?? objectId);
+
+                throw new UnauthorizedAccessException(
+                    "This account has not been approved for PitchDesk. Ask the admin to approve " +
+                    "your access request, then sign in again.");
+            }
+
             user = new AppUser
             {
                 EntraObjectId = objectId,

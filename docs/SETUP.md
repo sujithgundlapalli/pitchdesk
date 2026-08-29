@@ -72,32 +72,28 @@ Under **Authentication**, confirm *Access tokens* and *ID tokens* are enabled fo
 
 ---
 
-## 4 · Lock the door: disable self-service sign-up
+## 4 · Lock the door: the approval gate
 
-By default that user flow lets *anyone* create an account. PitchDesk is invite-only, so turn sign-up off. This is not exposed in the portal — it takes one Graph call.
+By default an External ID user flow lets anyone create an account. Microsoft only exposes the
+off switch through a Graph call, and that call is **blocked for a personal Microsoft account acting
+as tenant admin** — external tenants restrict Microsoft's own admin tooling apps, so both Graph
+PowerShell and Graph Explorer fail with error 530035.
 
-1. Open https://developer.microsoft.com/graph/graph-explorer and sign in **as an admin of the external tenant** (use the Settings gear to switch directory if needed)
-2. Consent to the `EventListener.ReadWrite.All` permission when prompted
-3. Find the flow ID:
-   `GET https://graph.microsoft.com/beta/identity/authenticationEventsFlows`
-   Locate the entry whose `displayName` is `PitchDeskSignIn` and copy its `id`
-4. Disable sign-up:
+So PitchDesk does not depend on that setting. **The app enforces its own allowlist:** a valid Entra
+token is not enough — the address must also be an *Approved* access request, or listed in
+`Admin__Emails`. Anyone else gets a "not approved" page and no account.
 
-```http
-PATCH https://graph.microsoft.com/beta/identity/authenticationEventsFlows/{id}
+This is the stronger arrangement anyway. Entra authenticates; PitchDesk authorises. Someone who
+registers themselves in the directory ends up with a directory account and nothing else.
 
-{
-  "@odata.type": "#microsoft.graph.externalUsersSelfServiceSignUpEventsFlow",
-  "onInteractiveAuthFlowStart": {
-    "@odata.type": "#microsoft.graph.onInteractiveAuthFlowStartExternalUsersSelfServiceSignUp",
-    "isSignUpAllowed": false
-  }
-}
-```
+Nothing to do in this step. Two consequences to remember:
 
-Existing users keep signing in; new self-registration stops. **Verify it** by opening the app's sign-in page in a private window — the "No account? Create one" link should be gone.
-
----
+- **Approve before they sign in.** The Admin screen's approval is what grants access, so flip it
+  to Approved *before* telling someone to try. Approving after a refused attempt works fine — they
+  just sign in again.
+- Self-registered strangers can still accumulate as unused accounts in the directory. Harmless, but
+  if you later get a work account with tenant-admin rights, the Graph `PATCH` on
+  `identity/authenticationEventsFlows` with `isSignUpAllowed: false` closes that too.
 
 ## 5 · Create the admin user
 
@@ -250,10 +246,13 @@ The deploy stage targets an environment called `pitchdesk-prod`. Azure DevOps cr
 Roughly two minutes per person.
 
 1. The request arrives by email and appears under **Admin → Access requests** in PitchDesk
-2. Create the account — §5, either route
-3. Hand them the password out of band (not by email)
-4. Mark the request **Approved** in the Admin screen
-5. They sign in; PitchDesk creates their row on first sign-in and they land on an empty Profiles page
+2. Mark it **Approved** — this is what grants access, and it has to come first
+3. Create the account — §5, either route
+4. Hand them the password out of band (not by email)
+5. They sign in; PitchDesk creates their row and they land on an empty Profiles page
+
+For someone who never used the public form, use **Pre-approve an email** on the Admin screen to
+create an approved entry directly.
 
 To remove someone: disable the account in Entra (this stops sign-in immediately) and set them inactive in **Admin → Users**.
 

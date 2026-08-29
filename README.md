@@ -54,8 +54,14 @@ dotnet user-secrets set "AdminMail:AppPassword"  "<16-character Gmail App Passwo
 On Windows PowerShell, generate the key with:
 
 ```powershell
-[Convert]::ToBase64String((1..32 | ForEach-Object { Get-Random -Max 256 }))
+$bytes = [byte[]]::new(32)
+[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+[Convert]::ToBase64String($bytes)
 ```
+
+Use that, not `Get-Random` — `Get-Random` is not a cryptographic RNG and must never seed a key.
+`Create().GetBytes()` rather than `Fill()`, because Windows PowerShell 5.1 runs on .NET Framework,
+which has no `Fill`.
 
 ### 3. Create the database
 

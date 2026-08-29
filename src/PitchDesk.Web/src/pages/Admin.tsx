@@ -26,6 +26,22 @@ export function Admin() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  async function preApprove() {
+    const email = window.prompt('Email address to pre-approve for PitchDesk')
+    if (!email?.trim()) return
+
+    try {
+      await api('/api/admin/access-requests', {
+        method: 'POST',
+        body: { email: email.trim(), note: null, website: null },
+      })
+      toast.success(`${email.trim()} can now sign in.`)
+      await load()
+    } catch (problem) {
+      toast.error(problem instanceof Error ? problem.message : 'Could not approve that address.')
+    }
+  }
+
   async function decide(request: AccessRequest, status: 'Approved' | 'Rejected' | 'Pending') {
     try {
       await api(`/api/admin/access-requests/${request.id}`, { method: 'POST', body: { status } })
@@ -58,9 +74,12 @@ export function Admin() {
       </div>
 
       <section style={{ marginBottom: '2.4rem' }}>
-        <div className="row" style={{ gap: '0.5rem', marginBottom: '0.7rem' }}>
-          <h2>Access requests</h2>
-          {pending.length > 0 && <span className="pill pill-accent">{pending.length} pending</span>}
+        <div className="row-between" style={{ marginBottom: '0.7rem' }}>
+          <div className="row" style={{ gap: '0.5rem' }}>
+            <h2>Access requests</h2>
+            {pending.length > 0 && <span className="pill pill-accent">{pending.length} pending</span>}
+          </div>
+          <button className="btn btn-sm" onClick={() => void preApprove()}>Pre-approve an email</button>
         </div>
 
         {requests === null ? (
@@ -105,14 +124,13 @@ export function Admin() {
           </div>
         )}
 
-        {pending.length > 0 && (
-          <div className="notice notice-info" style={{ marginTop: '0.9rem' }}>
-            <strong>To approve someone:</strong> create the account in the Entra External ID tenant
-            (Entra admin center → Users → New user → Create new external user, sign-in method Email),
-            hand them the password out of band, then mark the request approved here.
-            They appear in the table below after their first sign-in.
-          </div>
-        )}
+        <div className="notice notice-info" style={{ marginTop: '0.9rem' }}>
+          <strong>Approving here is what grants access.</strong> An Entra account on its own is not
+          enough — PitchDesk refuses anyone whose address is not approved on this screen. Order:
+          mark the address approved, create the account in the Entra External ID tenant
+          (Entra admin center → Users → New user → Create new external user, sign-in method Email),
+          then hand them the password out of band. They appear under Users after their first sign-in.
+        </div>
       </section>
 
       <section>

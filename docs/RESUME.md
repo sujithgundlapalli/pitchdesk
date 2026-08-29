@@ -26,44 +26,35 @@ needed to carry on. Nothing else is held in memory.
 
 ## Verification status
 
-NuGet.org is blocked by this sandbox's egress allowlist, so `dotnet restore` cannot run and the
-backend was never built the ordinary way. It was verified another way instead: every `.cs` file was
-compiled with Roslyn (`csc`, .NET 10.0.111) against the **real** `Microsoft.NETCore.App.Ref` and
-`Microsoft.AspNetCore.App.Ref` 10.0.11 reference assemblies, with hand-written shims standing in for
-the six blocked NuGet packages, under `-nullable:enable -warn:5`.
+**The backend compiles for real.** `dotnet build` succeeded on the Windows machine with a full NuGet
+restore — so the three signatures that were previously shim-verified only (`EnableRetryOnFailure`'s
+third parameter, `TokenValidationParameters.ValidAudiences`, `AttachmentCollection.Add`) are all
+confirmed good. No caveats remain on the C#.
 
-**Result: 0 errors, 0 warnings.** The whole ASP.NET Core surface is genuinely verified — minimal-API
-lambda return-type inference, `MapGroup`/`RequireAuthorization`/`DisableAntiforgery`/
-`RequireRateLimiting`/`MapFallbackToFile`, the rate limiter partitioner, parameter binding, EF Core
-LINQ translation and nullability.
+One package reference was wrong and has been corrected: the NuGet package ID is **`HtmlSanitizer`**
+(8.0.601) — `Ganss.Xss` is only the namespace. `PitchDesk.Api.csproj` now says `HtmlSanitizer`.
 
-The React side was built normally: `tsc -b` and `vite build` both pass.
+The React side builds normally: `tsc -b` and `vite build` both pass.
 
-**Still unconfirmed** — three signatures were checked against shims rather than real assemblies, so a
-real restore is the final word on them:
+Belt and braces, every `.cs` file is also compiled with Roslyn against the real .NET 10 /
+ASP.NET Core 10.0.11 reference assemblies on each change: currently **0 errors, 0 warnings**.
 
-- `EnableRetryOnFailure`'s third parameter type (`Program.cs`, passed `null` by name — compiles
-  against either candidate signature)
-- `TokenValidationParameters.ValidAudiences` being settable (`Program.cs`)
-- `AttachmentCollection.Add(string, byte[], ContentType)` (`Services/EmailSender.cs`)
-
-If `dotnet build` complains, it will almost certainly be one of those three.
-
-### Issues found by the review and already fixed
+### Issues found by review and already fixed
 
 1. **Rate limiter was a single global bucket.** Behind the Container Apps ingress,
    `RemoteIpAddress` is the proxy's address for every visitor, so `/api/public/access-requests`
-   throttled all visitors together at 5 per 15 minutes. Fixed by adding `UseForwardedHeaders` as the
-   first middleware with an empty known-proxy list.
+   throttled all visitors together at 5 per 15 minutes. Fixed with `UseForwardedHeaders` as the
+   first middleware and an empty known-proxy list.
 2. **Duplicate detection substring-matched.** `a@x.com` falsely matched a stored `ba@x.com`. Now an
    exact match against the split list.
 3. **`ConfirmedDuplicates` was accepted and never read** — the server enforced nothing. The check is
-   now server-side, with the client sending its real state instead of a hardcoded `true`.
-4. **`Skip((page - 1) * pageSize)` could overflow `int`** on an absurd page number. Page is clamped.
+   now server-side, with the client sending its real state.
+4. **`Skip((page - 1) * pageSize)` could overflow `int`.** Page is clamped.
 5. **`dotnet ef migrations script` had no `--connection`** in the pipeline. It builds the app host,
    which rejects an empty connection string. Added.
-
----
+6. **Anyone with an Entra account could auto-provision themselves.** `CurrentUserAccessor` now
+   refuses first sign-in unless the address is an *Approved* `AccessRequest` or is in
+   `Admin__Emails`. See the note under "Things easy to get wrong" about the Entra sign-up toggle.
 
 ## Decisions of record (short form)
 
@@ -93,13 +84,22 @@ saved template (logged as `WasEdited`); send history stores metadata only, no bo
 
 ## What is left to do
 
-1. **You:** work through `docs/SETUP.md` §1–§9. Independent of the code; can be done in any order.
-2. **You:** `dotnet ef migrations add Initial` (README step 1), commit the `Migrations/` folder.
-3. **You:** `dotnet build` — report any compile errors.
-4. **You:** create the GitHub repo and push (SETUP.md §7).
-5. **Then:** fix whatever the build turned up, and run the pipeline.
+Done: Gmail App Password (§1), Entra External ID tenant (§2), both app registrations (§3), the
+approval gate (§4, now in-app), the admin user (§5). `dotnet build` passes. The GitHub repo exists
+and has been pushed to.
 
-Nothing has been deployed. No Azure resources have been created. No GitHub repo exists yet.
+Remaining:
+
+1. **You:** `dotnet ef migrations add Initial` (README step 1), commit the `Migrations/` folder.
+2. **You:** Azure SQL free-tier database (SETUP.md §6).
+3. **You:** GitHub PAT with `write:packages` for ghcr (§7).
+4. **You:** Container App + its configuration values (§8).
+5. **You:** Azure DevOps billing, service connections, variable group, pipeline (§9).
+
+Nothing has been deployed yet. No Azure resources exist beyond the Entra tenant.
+
+Tenant `9845e955-d33c-413c-af9c-bfb148285c41` · domain `pitchdesk.onmicrosoft.com` ·
+API client `13e95e9e-c7e5-40e1-9677-00cfcb028a60` · SPA client `301be421-96c0-4cba-8fe0-d48f6db86956`
 
 ---
 
@@ -109,8 +109,10 @@ Nothing has been deployed. No Azure resources have been created. No GitHub repo 
   unreadable. Rotation procedure is SETUP.md §11.
 - `Assist@240596` appeared in plaintext in the project brief and the chat. Treat it as public and
   pick a different admin password.
-- Disabling self-service sign-up in Entra needs a Graph API call, not the portal — SETUP.md §4.
-  Without it, anyone can register themselves.
+- The Graph call that disables Entra self-service sign-up is **blocked** for a personal Microsoft
+  account acting as tenant admin (error 530035 — external tenants restrict Microsoft's own admin
+  tooling apps). PitchDesk therefore does not rely on it: the app enforces its own approval
+  allowlist. Consequence: **approve an address before telling that person to sign in.**
 - Azure DevOps free parallel jobs require the organization to be linked to an Azure subscription
   first, or every pipeline run fails with "no hosted parallelism".
 - Scale-to-zero is mandatory, not a preference: always-on would exceed the Container Apps free

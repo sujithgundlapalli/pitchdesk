@@ -5,6 +5,7 @@ using PitchDesk.Api.Data;
 using PitchDesk.Api.Domain;
 using PitchDesk.Api.Options;
 using PitchDesk.Api.Security;
+using PitchDesk.Api.Services;
 
 namespace PitchDesk.Api.Endpoints;
 
@@ -39,6 +40,47 @@ public static class AdminEndpoints
                 r.RequestedUtc, r.HandledUtc, r.HandledBy)).ToList();
 
             return Results.Ok(items);
+        });
+
+        // Approving an address is what actually grants access, so the admin needs to be
+        // able to do it for someone who never used the public form.
+        group.MapPost("/access-requests", async (
+            AccessRequestSubmission submission, ICurrentUserAccessor accessor,
+            HttpContext http, AppDbContext db, CancellationToken ct) =>
+        {
+            if (await Deny(accessor, http, ct) is { } denied) return denied;
+            var me = await accessor.GetAsync(http.User, ct);
+
+            var parsed = AddressList.Parse(submission.Email);
+            if (parsed.Valid.Count != 1)
+                return Results.ValidationProblem(
+                    ProfileEndpoints.Problem("email", "Enter one valid email address."));
+
+            var email = parsed.Valid[0];
+            var note = string.IsNullOrWhiteSpace(submission.Note) ? "Added by admin" : submission.Note.Trim();
+
+            var existing = await db.AccessRequests.FirstOrDefaultAsync(r => r.Email == email, ct);
+
+            if (existing is null)
+            {
+                db.AccessRequests.Add(new AccessRequest
+                {
+                    Email = email,
+                    Note = note,
+                    Status = AccessRequestStatus.Approved,
+                    HandledUtc = DateTime.UtcNow,
+                    HandledBy = me.User.Email
+                });
+            }
+            else
+            {
+                existing.Status = AccessRequestStatus.Approved;
+                existing.HandledUtc = DateTime.UtcNow;
+                existing.HandledBy = me.User.Email;
+            }
+
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
         });
 
         group.MapPost("/access-requests/{id:guid}", async (

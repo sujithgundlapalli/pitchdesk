@@ -23,11 +23,13 @@ RUN dotnet publish src/PitchDesk.Api/PitchDesk.Api.csproj \
     -c Release -o /app/publish --no-restore /p:UseAppHost=false
 
 # ---------------------------------------------------------------- 3. runtime
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine AS final
+# Debian, not Alpine: Microsoft.Data.SqlClient requires ICU, and the Alpine
+# runtime image ships without it. Alpine plus "apk add icu-libs" also works,
+# but this is one less thing to get wrong.
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 
-ENV ASPNETCORE_HTTP_PORTS=8080 \
-    DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=true
+ENV ASPNETCORE_HTTP_PORTS=8080
 
 COPY --from=api /app/publish ./
 COPY --from=web /web/dist ./wwwroot
