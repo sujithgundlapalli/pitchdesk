@@ -19,9 +19,24 @@ public sealed record OutgoingEmail(
 
 public sealed record SmtpCredentials(string Host, int Port, bool UseStartTls, string Username, string Password);
 
+/// <summary>Per-message result of a batch. A failure never aborts the rest of the batch.</summary>
+public sealed record SendOutcome(OutgoingEmail Email, bool Succeeded, string? Error);
+
 public interface IEmailSender
 {
     Task SendAsync(SmtpCredentials credentials, OutgoingEmail email, CancellationToken ct = default);
+
+    /// <summary>
+    /// Sends each message separately over a single SMTP connection, pausing a randomised
+    /// interval between them.
+    /// </summary>
+    Task<IReadOnlyList<SendOutcome>> SendManyAsync(
+        SmtpCredentials credentials,
+        IReadOnlyList<OutgoingEmail> messages,
+        TimeSpan minDelay,
+        TimeSpan maxDelay,
+        CancellationToken ct = default);
+
     Task VerifyAsync(SmtpCredentials credentials, CancellationToken ct = default);
 }
 
@@ -30,6 +45,19 @@ public sealed class MailKitEmailSender(
     IPlainTextConverter plainText) : IEmailSender
 {
     public async Task SendAsync(SmtpCredentials credentials, OutgoingEmail email, CancellationToken ct = default)
+    {
+        using var client = new SmtpClient();
+        await ConnectAndAuthenticateAsync(client, credentials, ct);
+        await client.SendAsync(Build(email), ct);
+        await client.DisconnectAsync(true, ct);
+
+        logger.LogInformation(
+            "Sent message from {From} to {Count} recipient(s)",
+            email.FromAddress,
+            email.To.Count + email.Cc.Count + email.Bcc.Count);
+    }
+
+    private MimeMessage Build(OutgoingEmail email)
     {
         var message = new MimeMessage();
         message.From.Add(new MailboxAddress(email.FromDisplayName, email.FromAddress));
@@ -57,16 +85,66 @@ public sealed class MailKitEmailSender(
         }
 
         message.Body = builder.ToMessageBody();
+        return message;
+    }
 
+    public async Task<IReadOnlyList<SendOutcome>> SendManyAsync(
+        SmtpCredentials credentials,
+        IReadOnlyList<OutgoingEmail> messages,
+        TimeSpan minDelay,
+        TimeSpan maxDelay,
+        CancellationToken ct = default)
+    {
+        var outcomes = new List<SendOutcome>(messages.Count);
+
+        // One connection for the whole batch. Reconnecting and re-authenticating per
+        // message is slow and looks worse to the provider than a single session.
         using var client = new SmtpClient();
         await ConnectAndAuthenticateAsync(client, credentials, ct);
-        await client.SendAsync(message, ct);
-        await client.DisconnectAsync(true, ct);
+
+        try
+        {
+            for (var index = 0; index < messages.Count; index++)
+            {
+                ct.ThrowIfCancellationRequested();
+
+                if (index > 0)
+                {
+                    // Jittered, so a batch does not leave as an evenly spaced machine-gun burst.
+                    var span = maxDelay - minDelay;
+                    var delay = minDelay + TimeSpan.FromMilliseconds(
+                        Random.Shared.NextDouble() * Math.Max(0, span.TotalMilliseconds));
+
+                    await Task.Delay(delay, ct);
+                }
+
+                var email = messages[index];
+
+                try
+                {
+                    await client.SendAsync(Build(email), ct);
+                    outcomes.Add(new SendOutcome(email, true, null));
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // One bad address must not cost the rest of the batch.
+                    logger.LogWarning(ex, "Send failed for {Recipient}", email.To.FirstOrDefault());
+                    outcomes.Add(new SendOutcome(email, false, ex.Message));
+                }
+            }
+        }
+        finally
+        {
+            if (client.IsConnected) await client.DisconnectAsync(true, CancellationToken.None);
+        }
 
         logger.LogInformation(
-            "Sent message from {From} to {Count} recipient(s)",
-            email.FromAddress,
-            email.To.Count + email.Cc.Count + email.Bcc.Count);
+            "Batch from {From}: {Sent} sent, {Failed} failed",
+            credentials.Username,
+            outcomes.Count(o => o.Succeeded),
+            outcomes.Count(o => !o.Succeeded));
+
+        return outcomes;
     }
 
     public async Task VerifyAsync(SmtpCredentials credentials, CancellationToken ct = default)
