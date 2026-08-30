@@ -68,13 +68,16 @@ stages:
               dotnet tool install --global dotnet-ef --version 10.* || dotnet tool update --global dotnet-ef --version 10.*
               export PATH="$PATH:$HOME/.dotnet/tools"
               mkdir -p $(Build.ArtifactStagingDirectory)/db
-              # --connection is passed even though nothing is executed: the tool builds
-              # the application host, and UseSqlServer rejects an empty string.
               dotnet ef migrations script --idempotent \
                 --project src/PitchDesk.Api/PitchDesk.Api.csproj \
-                --connection "$(sqlConnectionString)" \
                 --output $(Build.ArtifactStagingDirectory)/db/migrate.sql
             displayName: Generate idempotent migration script
+            # "migrations script" has no --connection option. It still builds the
+            # application host though, and UseSqlServer rejects the empty string in
+            # appsettings.json - so supply one through configuration instead.
+            # Nothing connects; the script comes from the model.
+            env:
+              ConnectionStrings__Sql: $(sqlConnectionString)
 
           - publish: $(Build.ArtifactStagingDirectory)/db
             artifact: db
@@ -137,9 +140,12 @@ stages:
                     dotnet tool install --global dotnet-ef --version 10.* || dotnet tool update --global dotnet-ef --version 10.*
                     export PATH="$PATH:$HOME/.dotnet/tools"
                     dotnet ef database update \
-                      --project src/PitchDesk.Api/PitchDesk.Api.csproj \
-                      --connection "$(sqlConnectionString)"
+                      --project src/PitchDesk.Api/PitchDesk.Api.csproj
                   displayName: Apply migrations
+                  # Same reasoning as the build stage: the host is constructed before
+                  # any --connection override would apply, so configure it properly.
+                  env:
+                    ConnectionStrings__Sql: $(sqlConnectionString)
 
                 - task: AzureCLI@2
                   displayName: Deploy the new image
