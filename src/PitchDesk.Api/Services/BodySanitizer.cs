@@ -1,3 +1,4 @@
+using AngleSharp.Html.Parser;
 using Ganss.Xss;
 
 namespace PitchDesk.Api.Services;
@@ -58,6 +59,33 @@ public sealed class BodySanitizer : IBodySanitizer
         };
     }
 
+    private static readonly HtmlParser Parser = new();
+
     public string Clean(string? html) =>
-        string.IsNullOrWhiteSpace(html) ? string.Empty : _sanitizer.Sanitize(html);
+        string.IsNullOrWhiteSpace(html) ? string.Empty : PreserveBlankLines(_sanitizer.Sanitize(html));
+
+    /// <summary>
+    /// The editor shows an empty paragraph as a blank line, but that is a ProseMirror
+    /// editing placeholder which never reaches the exported HTML. What actually ships is
+    /// &lt;p&gt;&lt;/p&gt; - an empty block with zero height, which every mail client
+    /// collapses to nothing, so deliberate spacing silently disappears.
+    ///
+    /// Giving each empty block a &lt;br&gt; restores the line height, which is what mail
+    /// clients do with their own composers.
+    /// </summary>
+    private static string PreserveBlankLines(string html)
+    {
+        var document = Parser.ParseDocument(html);
+        if (document.Body is null) return html;
+
+        foreach (var element in document.Body.QuerySelectorAll("p, div").ToArray())
+        {
+            if (element.ChildElementCount == 0 && string.IsNullOrWhiteSpace(element.TextContent))
+            {
+                element.AppendChild(document.CreateElement("br"));
+            }
+        }
+
+        return document.Body.InnerHtml;
+    }
 }

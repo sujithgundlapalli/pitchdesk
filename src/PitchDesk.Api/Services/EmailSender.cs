@@ -1,6 +1,7 @@
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using MimeKit;
+using MimeKit.Utils;
 using PitchDesk.Api.Domain;
 
 namespace PitchDesk.Api.Services;
@@ -67,6 +68,15 @@ public sealed class MailKitEmailSender(
         foreach (var bcc in email.Bcc) message.Bcc.Add(MailboxAddress.Parse(bcc));
 
         message.Subject = email.Subject;
+
+        // Left alone, MimeKit derives the Message-ID from the machine's hostname - inside a
+        // container that is a meaningless string with no relation to the sending domain,
+        // which is a signal in itself. Anchor it to the sender's own domain instead.
+        var atIndex = email.FromAddress.LastIndexOf('@');
+        if (atIndex > 0 && atIndex < email.FromAddress.Length - 1)
+        {
+            message.MessageId = MimeUtils.GenerateMessageId(email.FromAddress[(atIndex + 1)..]);
+        }
 
         // multipart/alternative, text part first. An HTML-only message picks up
         // SpamAssassin's MIME_HTML_ONLY penalty (+0.7) before anyone reads a word of it.
