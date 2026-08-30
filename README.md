@@ -6,6 +6,8 @@ send them from your own email address.
 - **[docs/DESIGN.md](docs/DESIGN.md)** — why it is built this way: decisions, data model, auth, security
 - **[docs/SETUP.md](docs/SETUP.md)** — how to build and run it: Entra, Azure SQL, Container Apps, Gmail,
   Azure DevOps, plus rebuild-from-nothing and every trap we hit
+- **[docs/USER-GUIDE.md](docs/USER-GUIDE.md)** — hand this to a new user. Sign-in, connecting a Gmail
+  account, profiles, templates, sending
 
 ```
 PitchDesk.sln

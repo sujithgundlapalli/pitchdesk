@@ -55,10 +55,16 @@ export interface SendPreflight {
   overCap: boolean
 }
 
+export interface SendFailure {
+  address: string
+  error: string
+}
+
 export interface SendResult {
-  sentEmailId: string
-  recipientCount: number
+  sent: number
+  failed: number
   hadResume: boolean
+  failures: SendFailure[]
 }
 
 export interface HistoryItem {

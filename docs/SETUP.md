@@ -356,16 +356,51 @@ In order — each one isolates a different layer:
 
 ## 11 · Onboarding a user
 
-1. The request arrives by email and appears under **Admin → Access requests**
-2. Mark it **Approved** — this grants access, and it must come first
-3. Create the Entra account (§5)
-4. Hand over the password out of band, never by email
-5. They sign in; PitchDesk creates their row and they land on an empty Profiles page
+Roughly two minutes. **Approve first, create second** — approval is the actual gate, and an Entra
+account without it produces a confusing refusal.
 
-For someone who never used the public form, use **Pre-approve an email** on the Admin screen.
+**1. Approve them in PitchDesk.** **Admin → Access requests** → find the row → **Mark approved**.
+For someone who never used the public form, **Pre-approve an email** instead.
 
-To remove someone: disable the account in Entra (stops sign-in) *and* set them inactive under
-**Admin → Users** (stops the app). Neither alone is sufficient.
+**2. Create the Entra account.** entra.microsoft.com → **gear icon → Directories + subscriptions →
+PitchDesk**, then §5. Check the directory name in the top bar first; creating the user in your
+personal directory instead is the easiest mistake here and fails silently until they try to sign in.
+
+The address must match what you approved. Case does not matter; a typo or an alias does.
+
+**3. Hand over the password** by text, call or a password-manager share — not by email. Their inbox
+is what this password unlocks access to. Tell them they will be asked to change it on first sign-in,
+and give them the app URL.
+
+**4. Confirm.** After their first sign-in they appear under **Admin → Users** with a last-signed-in
+date. Until then they will not be listed at all — that row is created on sign-in, not on approval.
+
+Send them [USER-GUIDE.md](USER-GUIDE.md) for their half.
+
+### If they report a problem
+
+| They see | Cause |
+|---|---|
+| "This account has not been approved for PitchDesk" | Step 1 missed, or the addresses differ |
+| Password rejected on the Microsoft page | Wrong directory in step 2, or a mistyped temporary password |
+| Signs in and lands on an empty Profiles page | Working correctly — that is the user guide's job |
+
+### Removing someone
+
+Three places, and none alone is sufficient:
+
+| Where | Effect |
+|---|---|
+| Entra — disable the account | Stops them authenticating at all. Do this first |
+| **Admin → Users → Disable** | Stops the app accepting their token |
+| `AccessRequests` row — delete or set Rejected | Stops re-provisioning if the user row is ever removed |
+
+Order matters: deleting the `AppUser` row while an *Approved* access request survives lets them sign
+in again and be re-provisioned with a clean slate.
+
+Prefer **Disable** over deleting the `AppUser` row. Deletion cascades to their email accounts,
+profiles, resumes, templates and entire send history; `IsActive = false` blocks them just as
+effectively and keeps the audit trail.
 
 ---
 

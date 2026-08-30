@@ -25,7 +25,9 @@ public interface IEmailSender
     Task VerifyAsync(SmtpCredentials credentials, CancellationToken ct = default);
 }
 
-public sealed class MailKitEmailSender(ILogger<MailKitEmailSender> logger) : IEmailSender
+public sealed class MailKitEmailSender(
+    ILogger<MailKitEmailSender> logger,
+    IPlainTextConverter plainText) : IEmailSender
 {
     public async Task SendAsync(SmtpCredentials credentials, OutgoingEmail email, CancellationToken ct = default)
     {
@@ -38,7 +40,13 @@ public sealed class MailKitEmailSender(ILogger<MailKitEmailSender> logger) : IEm
 
         message.Subject = email.Subject;
 
-        var builder = new BodyBuilder { HtmlBody = email.BodyHtml };
+        // multipart/alternative, text part first. An HTML-only message picks up
+        // SpamAssassin's MIME_HTML_ONLY penalty (+0.7) before anyone reads a word of it.
+        var builder = new BodyBuilder
+        {
+            HtmlBody = email.BodyHtml,
+            TextBody = plainText.FromHtml(email.BodyHtml)
+        };
 
         if (email.Attachment is { } attachment)
         {

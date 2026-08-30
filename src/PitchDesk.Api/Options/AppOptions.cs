@@ -60,4 +60,13 @@ public class SendOptions
     public int DailyRecipientCap { get; set; } = 400;
     public int MaxResumeBytes { get; set; } = 10 * 1024 * 1024;
     public int DuplicateLookbackDays { get; set; } = 30;
+
+    /// <summary>
+    /// Each TO recipient gets their own message, so a batch is bounded to keep the
+    /// request inside the ingress timeout. At the default pacing, 25 takes about a minute.
+    /// </summary>
+    public int MaxRecipientsPerSend { get; set; } = 25;
+
+    public int MinSendDelayMs { get; set; } = 1500;
+    public int MaxSendDelayMs { get; set; } = 4000;
 }

@@ -78,7 +78,13 @@ public record SendPreflightResponse(
 
 public record DuplicateHit(string Address, DateTime LastSentUtc, string ProfileName);
 
-public record SendResponse(Guid SentEmailId, int RecipientCount, bool HadResume);
+public record SendFailure(string Address, string Error);
+
+public record SendResponse(
+    int Sent,
+    int Failed,
+    bool HadResume,
+    IReadOnlyList<SendFailure> Failures);
 
 // ---------- history ----------
 public record HistoryItem(

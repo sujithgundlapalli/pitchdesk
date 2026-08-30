@@ -99,6 +99,9 @@ One resume per profile, downloadable for review and replaceable by re-upload. A 
 ### SentEmail — deliberately lean
 Per decision #13: recipients, subject, identifiers, and a flag — **no body copy**.
 
+**One row per message sent**, not per compose action — a send to five addresses produces five rows.
+That keeps duplicate detection exact and lets History show precisely which recipient failed.
+
 | Column | Type | Notes |
 |---|---|---|
 | Id | uniqueidentifier PK | |
@@ -164,13 +167,15 @@ Compose screen inputs: sender email account · profile · template · TO / CC / 
 
 1. Choosing a profile loads its templates; choosing a template fills subject and body. Both remain **editable for this send only** — edits never write back to the template, and set `WasEdited = true` in the log.
 2. TO/CC/BCC accept comma **or** semicolon separated lists, plus newlines. Addresses are trimmed, de-duplicated case-insensitively, and validated; invalid entries are shown inline before send is allowed.
-3. One single message is sent, with all TO recipients visible to each other, CC visible, BCC hidden.
+3. **Each address in TO receives its own separate message.** A single message addressed to a crowd of strangers is structurally a mailshot — filters read it that way, and so does every recipient, who can see they are one of many. CC and BCC ride on the first message only, so copying yourself does not mean one copy per recipient.
 4. The profile's resume is attached automatically when present.
-5. Sending: MailKit → the account's SMTP host, STARTTLS, credentials decrypted in memory only, never logged.
-6. A `SentEmail` row is written on both success and failure.
+5. Sending: MailKit → the account's SMTP host, STARTTLS, credentials decrypted in memory only, never logged. The whole batch travels over **one** SMTP session — reconnecting per message is slow and looks worse to the provider — with a **randomised pause of 1.5–4 seconds between messages** so a batch does not leave as one burst.
+6. A failure on one address never aborts the batch. Each message produces its own `SentEmail` row, success or failure, and the response reports what succeeded and what did not.
+7. Messages are **multipart/alternative**: a genuine plain-text rendering first, HTML second. HTML-only mail collects SpamAssassin's `MIME_HTML_ONLY` penalty (+0.7) before a filter reads a word of the content.
 
 **Guards**
-- Soft daily cap of 400 recipients per email account per rolling 24 h, warning at 300 (Gmail's real limit is ~500/day; hitting it gets the account temporarily locked out of SMTP).
+- Soft daily cap of 400 recipients per email account per rolling 24 h (Gmail's real limit is ~500/day; hitting it gets the account temporarily locked out of SMTP).
+- **25 TO recipients per send.** Each gets its own message with a pause between, so a batch is bounded to keep the request inside the ingress timeout — 25 takes roughly a minute.
 - Duplicate warning: if any recipient was emailed by this user in the last 30 days, the UI says so and asks for confirmation — it does not block.
 - HTML body sanitised server-side before send and before storage.
 
@@ -220,6 +225,8 @@ Set as Container Apps environment variables; the four marked ● are **secrets**
 | `AdminMail__Address` | `myassistadmin@gmail.com` |
 | `AdminMail__AppPassword` ● | 16-char Gmail App Password |
 | `Send__DailyRecipientCap` | `400` |
+| `Send__MaxRecipientsPerSend` | `25` |
+| `Send__MinSendDelayMs` / `Send__MaxSendDelayMs` | `1500` / `4000` |
 
 `Security__EncryptionKey` is generated once and must never change — rotating it makes every stored SMTP password unreadable. Rotation procedure is in SETUP.md.
 
@@ -286,6 +293,11 @@ connection otherwise. This is why the final stage is Debian `aspnet:10.0` rather
 Downgrading any of those three reintroduces a vulnerability that this application's own code paths
 reach.
 
+**Every message carries a real plain-text alternative.** `PlainTextConverter` renders the HTML body
+to readable text — preserving list structure and showing link destinations — and MailKit ships both
+parts as multipart/alternative. An empty or placeholder text part scores worse than none, so the
+conversion has to be genuine.
+
 **Stored SMTP credentials are write-only.** Once saved, no endpoint returns the plaintext; the UI
 offers Replace, never Reveal. Decryption happens in memory at send time and is never logged.
 
@@ -295,7 +307,8 @@ offers Replace, never Reveal. Decryption happens in memory at send time and is n
 
 - Gmail free accounts cap around 500 recipients per day. PitchDesk warns before you get there but cannot raise the ceiling.
 - Mail is sent by real SMTP from your own mailbox, so deliverability is your mailbox's reputation — which is the point, and is why a relay service was rejected.
-- No merge fields in v1. Every recipient of one send receives an identical body.
+- No merge fields in v1. Every recipient of one send receives an identical body — which is the main remaining deliverability lever, since filters increasingly score near-identical bodies sent in quick succession.
+- A resume attached on first contact is a mild negative signal with spam filters. Kept anyway: for job applications the attachment is the point.
 - The send is synchronous: no queue, no retry. A failure is reported immediately and logged, and you press send again.
 - No custom domain. The Azure-provided URL is free and carries a managed certificate; a domain name is the only component of this system that would cost money.
 - Cold start is real. Container wake plus a serverless database resume means the first request after a long idle can take up to about a minute. Keeping either warm would break the free grant, so this is a deliberate trade, not an oversight.

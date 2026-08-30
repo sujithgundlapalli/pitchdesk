@@ -130,6 +130,12 @@ public static class SendEndpoints
                 .Where(s => s.EmailAccountId == account.Id && s.SentUtc >= dayAgo && s.Status == SendStatus.Sent)
                 .SumAsync(s => (int?)s.RecipientCount, ct) ?? 0;
 
+            if (to.Valid.Count > options.MaxRecipientsPerSend)
+                return Results.ValidationProblem(ProfileEndpoints.Problem("to",
+                    $"That is {to.Valid.Count} recipients in TO. Each one is sent a separate email, " +
+                    $"so a batch is limited to {options.MaxRecipientsPerSend} to keep the request from " +
+                    "timing out. Split it across a few sends."));
+
             if (sentToday + recipientCount > options.DailyRecipientCap)
                 return Results.ValidationProblem(ProfileEndpoints.Problem("to",
                     $"That would put {account.EmailAddress} at {sentToday + recipientCount} recipients in 24 hours, " +
@@ -173,7 +179,92 @@ public static class SendEndpoints
                     profile.Resume.FileName, profile.Resume.ContentType, profile.Resume.Content);
             }
 
-            var log = new SentEmail
+            // One message per TO recipient. A single message addressed to a crowd of
+            // strangers is structurally a mailshot - filters read it that way, and so does
+            // every recipient, who can see they are one of many.
+            var messages = new List<OutgoingEmail>(to.Valid.Count);
+
+            for (var index = 0; index < to.Valid.Count; index++)
+            {
+                // Copies ride on the first message only. Attaching them to all of them would
+                // mean whoever you copied receives one per recipient.
+                var carriesCopies = index == 0;
+
+                messages.Add(new OutgoingEmail(
+                    account.EmailAddress,
+                    account.DisplayName,
+                    [to.Valid[index]],
+                    carriesCopies ? ccList : [],
+                    carriesCopies ? bccList : [],
+                    subject,
+                    body,
+                    attachment));
+            }
+
+            IReadOnlyList<SendOutcome> outcomes;
+
+            try
+            {
+                var credentials = new SmtpCredentials(
+                    account.SmtpHost, account.SmtpPort, account.UseStartTls,
+                    account.SmtpUsername, protector.Unprotect(account.PasswordCipher));
+
+                outcomes = await sender.SendManyAsync(
+                    credentials,
+                    messages,
+                    TimeSpan.FromMilliseconds(options.MinSendDelayMs),
+                    TimeSpan.FromMilliseconds(options.MaxSendDelayMs),
+                    ct);
+            }
+            catch (Exception ex)
+            {
+                // Only reached if the connection itself never came up - a bad password, or
+                // an unreachable host. Nothing was sent.
+                logger.LogError(ex, "Could not open an SMTP session for {Account}", account.EmailAddress);
+
+                var reason = Truncate(EmailAccountEndpoints.Friendly(ex), 1000);
+
+                db.SentEmails.Add(NewLog(to.Valid.Count > 0 ? to.Valid[0] : "(none)", SendStatus.Failed, reason));
+                await db.SaveChangesAsync(ct);
+
+                return Results.Problem(
+                    title: "The email could not be sent.",
+                    detail: reason,
+                    statusCode: StatusCodes.Status502BadGateway);
+            }
+
+            // One row per message, so History and duplicate detection stay exact.
+            foreach (var outcome in outcomes)
+            {
+                db.SentEmails.Add(NewLog(
+                    outcome.Email.To[0],
+                    outcome.Succeeded ? SendStatus.Sent : SendStatus.Failed,
+                    outcome.Succeeded ? null : Truncate(outcome.Error ?? "Unknown error", 1000),
+                    outcome.Email.Cc,
+                    outcome.Email.Bcc));
+            }
+
+            if (outcomes.Any(o => o.Succeeded)) account.LastVerifiedUtc = DateTime.UtcNow;
+
+            await db.SaveChangesAsync(ct);
+
+            var failures = outcomes
+                .Where(o => !o.Succeeded)
+                .Select(o => new SendFailure(o.Email.To[0], o.Error ?? "Unknown error"))
+                .ToList();
+
+            return Results.Ok(new SendResponse(
+                outcomes.Count(o => o.Succeeded),
+                failures.Count,
+                attachment is not null,
+                failures));
+
+            SentEmail NewLog(
+                string recipient,
+                SendStatus status,
+                string? error,
+                IReadOnlyList<string>? cc = null,
+                IReadOnlyList<string>? bcc = null) => new()
             {
                 UserId = me.User.Id,
                 EmailAccountId = account.Id,
@@ -182,50 +273,16 @@ public static class SendEndpoints
                 FromAddress = account.EmailAddress,
                 ProfileName = profile.Name,
                 TemplateName = template?.Name ?? "(no template)",
-                ToAddresses = AddressList.Join(to.Valid),
-                CcAddresses = ccList.Count > 0 ? AddressList.Join(ccList) : null,
-                BccAddresses = bccList.Count > 0 ? AddressList.Join(bccList) : null,
-                RecipientCount = recipientCount,
+                ToAddresses = recipient,
+                CcAddresses = cc is { Count: > 0 } ? AddressList.Join(cc) : null,
+                BccAddresses = bcc is { Count: > 0 } ? AddressList.Join(bcc) : null,
+                RecipientCount = 1 + (cc?.Count ?? 0) + (bcc?.Count ?? 0),
                 Subject = subject,
                 WasEdited = wasEdited,
-                HadResume = attachment is not null
+                HadResume = attachment is not null,
+                Status = status,
+                ErrorMessage = error
             };
-
-            try
-            {
-                var credentials = new SmtpCredentials(
-                    account.SmtpHost, account.SmtpPort, account.UseStartTls,
-                    account.SmtpUsername, protector.Unprotect(account.PasswordCipher));
-
-                var message = new OutgoingEmail(
-                    account.EmailAddress, account.DisplayName,
-                    to.Valid, ccList, bccList, subject, body, attachment);
-
-                await sender.SendAsync(credentials, message, ct);
-
-                log.Status = SendStatus.Sent;
-                account.LastVerifiedUtc = DateTime.UtcNow;
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Send failed for account {Account}", account.EmailAddress);
-
-                log.Status = SendStatus.Failed;
-                log.ErrorMessage = Truncate(EmailAccountEndpoints.Friendly(ex), 1000);
-
-                db.SentEmails.Add(log);
-                await db.SaveChangesAsync(ct);
-
-                return Results.Problem(
-                    title: "The email could not be sent.",
-                    detail: log.ErrorMessage,
-                    statusCode: StatusCodes.Status502BadGateway);
-            }
-
-            db.SentEmails.Add(log);
-            await db.SaveChangesAsync(ct);
-
-            return Results.Ok(new SendResponse(log.Id, recipientCount, log.HadResume));
         });
     }
 

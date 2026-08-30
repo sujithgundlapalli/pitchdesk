@@ -21,6 +21,8 @@
     </PackageReference>
     <PackageReference Include="MailKit" Version="4.16.0" />
     <PackageReference Include="HtmlSanitizer" Version="9.2.1039" />
+    <!-- Used directly by PlainTextConverter. Version matches what HtmlSanitizer pulls in. -->
+    <PackageReference Include="AngleSharp" Version="1.7.2" />
   </ItemGroup>
 
 </Project>

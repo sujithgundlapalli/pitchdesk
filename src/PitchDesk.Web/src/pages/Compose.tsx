@@ -155,11 +155,16 @@ export function Compose() {
       })
 
       setResult(response)
-      toast.success(`Sent to ${response.recipientCount} recipient${response.recipientCount === 1 ? '' : 's'}.`)
-      setTo('')
-      setCc('')
-      setBcc('')
-      setPreflight(null)
+
+      if (response.failed === 0) {
+        toast.success(`Sent ${response.sent} email${response.sent === 1 ? '' : 's'}.`)
+        setTo('')
+        setCc('')
+        setBcc('')
+        setPreflight(null)
+      } else {
+        toast.error(`${response.sent} sent, ${response.failed} failed. Details below.`)
+      }
     } catch (problem) {
       setError(problem instanceof ApiError ? problem.message : 'The email could not be sent.')
     } finally {
@@ -254,7 +259,9 @@ export function Compose() {
           </div>
         </div>
         <div className="hint" style={{ marginTop: '-0.5rem' }}>
-          Commas, semicolons or one per line — all of them work. Everyone in To and Cc can see each other.
+          Commas, semicolons or one per line — all of them work. <strong>Each address in To gets its
+          own separate email</strong>, so nobody sees who else you contacted. Cc and Bcc ride on the
+          first one only.
         </div>
 
         {preflight && (
@@ -317,10 +324,23 @@ export function Compose() {
         {error && <div className="notice notice-error">{error}</div>}
 
         {result && (
-          <div className="notice notice-success">
-            Sent to {result.recipientCount} recipient{result.recipientCount === 1 ? '' : 's'}
-            {result.hadResume ? ' with the resume attached' : ''}. It is in your{' '}
+          <div className={result.failed === 0 ? 'notice notice-success' : 'notice notice-warn'}>
+            <strong>
+              {result.sent} email{result.sent === 1 ? '' : 's'} sent
+              {result.failed > 0 && `, ${result.failed} failed`}
+            </strong>
+            {result.hadResume && result.sent > 0 && ' — each with the resume attached'}. See your{' '}
             <Link to="/app/history">history</Link> and your mailbox's Sent folder.
+
+            {result.failures.length > 0 && (
+              <ul style={{ margin: '0.5rem 0 0', paddingLeft: '1.2rem' }}>
+                {result.failures.map((failure) => (
+                  <li key={failure.address}>
+                    <span className="mono">{failure.address}</span> — {failure.error}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
 
@@ -328,7 +348,9 @@ export function Compose() {
           <span className="small muted">
             {hasUnacknowledgedDuplicates
               ? 'Press send once to confirm the duplicates, again to go ahead.'
-              : 'Send a copy to yourself first by putting your own address in To.'}
+              : (preflight?.validAddresses.length ?? 0) > 3
+                ? 'Sent one at a time with a short pause between each, so this takes a minute or two. Leave the page open.'
+                : 'Send a copy to yourself first by putting your own address in To.'}
           </span>
           <button className="btn btn-primary btn-lg" onClick={() => void send()} disabled={!canSend}>
             {sending ? 'Sending…' : hasUnacknowledgedDuplicates ? 'Send anyway' : 'Send'}

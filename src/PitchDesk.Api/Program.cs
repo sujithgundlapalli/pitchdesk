@@ -60,6 +60,7 @@ builder.Services.AddAuthorization();
 builder.Services.AddScoped<ICurrentUserAccessor, CurrentUserAccessor>();
 builder.Services.AddSingleton<ICredentialProtector, AesGcmCredentialProtector>();
 builder.Services.AddSingleton<IBodySanitizer, BodySanitizer>();
+builder.Services.AddSingleton<IPlainTextConverter, PlainTextConverter>();
 builder.Services.AddSingleton<IEmailSender, MailKitEmailSender>();
 builder.Services.AddScoped<IAdminNotifier, AdminNotifier>();
 
