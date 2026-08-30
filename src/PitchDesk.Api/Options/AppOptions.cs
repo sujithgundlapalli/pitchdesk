@@ -33,6 +33,17 @@ public class AdminMailOptions
     public int Port { get; set; } = 587;
     public string Address { get; set; } = string.Empty;
     public string AppPassword { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gmail shows App Passwords as four space-separated groups. The spaces are cosmetic,
+    /// and pasting them verbatim into configuration is the usual cause of
+    /// "535 5.7.8 Username and Password not accepted". User-entered passwords are
+    /// stripped on the way in; this does the same for the configured one.
+    /// </summary>
+    public string NormalizedAppPassword => AppPassword.Replace(" ", string.Empty).Trim();
+
+    public string NormalizedAddress => Address.Trim();
+
     public bool Enabled => !string.IsNullOrWhiteSpace(Address) && !string.IsNullOrWhiteSpace(AppPassword);
 }
 

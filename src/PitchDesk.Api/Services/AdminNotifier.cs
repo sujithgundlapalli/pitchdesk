@@ -47,9 +47,9 @@ public sealed class AdminNotifier(
             """;
 
         var message = new OutgoingEmail(
-            FromAddress: config.Address,
+            FromAddress: config.NormalizedAddress,
             FromDisplayName: "PitchDesk",
-            To: [config.Address],
+            To: [config.NormalizedAddress],
             Cc: [],
             Bcc: [],
             Subject: $"PitchDesk access request — {email}",
@@ -57,11 +57,22 @@ public sealed class AdminNotifier(
             Attachment: null);
 
         var credentials = new SmtpCredentials(
-            config.Host, config.Port, true, config.Address, config.AppPassword);
+            config.Host, config.Port, true, config.NormalizedAddress, config.NormalizedAppPassword);
 
         try
         {
             await sender.SendAsync(credentials, message, ct);
+        }
+        catch (MailKit.Security.AuthenticationException ex)
+        {
+            // Overwhelmingly the most common failure here, and the generic message sends
+            // people looking in the wrong place.
+            logger.LogError(ex,
+                "Gmail rejected the admin mailbox credentials for {Address}. Check that " +
+                "AdminMail__AppPassword is a 16-character App Password for that exact account " +
+                "and that 2-Step Verification is still on. The access request from {Email} was " +
+                "still saved and is visible under Admin -> Access requests.",
+                config.NormalizedAddress, email);
         }
         catch (Exception ex)
         {
