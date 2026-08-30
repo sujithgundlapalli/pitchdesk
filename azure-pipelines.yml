@@ -139,6 +139,11 @@ stages:
                     set -e
                     dotnet tool install --global dotnet-ef --version 10.* || dotnet tool update --global dotnet-ef --version 10.*
                     export PATH="$PATH:$HOME/.dotnet/tools"
+
+                    # This stage runs on a fresh agent with a clean checkout, so nothing
+                    # has been restored yet and "dotnet ef" cannot read project metadata.
+                    dotnet restore src/PitchDesk.Api/PitchDesk.Api.csproj
+
                     dotnet ef database update \
                       --project src/PitchDesk.Api/PitchDesk.Api.csproj
                   displayName: Apply migrations
