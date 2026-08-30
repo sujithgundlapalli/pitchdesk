@@ -48,6 +48,10 @@ public class Profile
     public AppUser? User { get; set; }
 
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>At most one per user. Preselected on the compose screen.</summary>
+    public bool IsDefault { get; set; }
+
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
 
     public ProfileResume? Resume { get; set; }

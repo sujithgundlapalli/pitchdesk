@@ -271,6 +271,23 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .btn:focus-vi
 
 .auth-panel { max-width: 420px; margin: 3rem auto; }
 
+/* Pinned so Send stays reachable while editing a long body. */
+.compose-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+  margin: -1.2rem -1.35rem 0.2rem;
+  padding: 0.65rem 1.35rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
 /* ---------------------------------------------------------------- editor */
 .editor-shell { border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); }
 .editor-toolbar {
@@ -286,8 +303,25 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .btn:focus-vi
 .editor-toolbar button:hover { background: var(--surface); color: var(--text); }
 .editor-toolbar button.on { background: var(--accent-soft); color: var(--accent); }
 .editor-toolbar .sep { width: 1px; background: var(--border); margin: 0.2rem 0.25rem; }
+.editor-size {
+  width: auto;
+  padding: 0.2rem 0.4rem;
+  font-size: 0.82rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+}
 
-.ProseMirror { padding: 0.85rem 0.95rem; min-height: 230px; outline: none; }
+.ProseMirror {
+  padding: 0.85rem 0.95rem;
+  min-height: 230px;
+  outline: none;
+  /* Mirrors the base style applied to outgoing mail, so the editor previews truthfully. */
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
 .ProseMirror p { margin: 0 0 0.7rem; }
 .ProseMirror > *:last-child { margin-bottom: 0; }
 .ProseMirror a { color: var(--accent); }

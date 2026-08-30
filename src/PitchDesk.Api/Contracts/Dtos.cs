@@ -7,6 +7,7 @@ public record MeResponse(Guid Id, string Email, string DisplayName, bool IsAdmin
 public record ProfileResponse(
     Guid Id,
     string Name,
+    bool IsDefault,
     int TemplateCount,
     bool HasResume,
     string? ResumeFileName,

@@ -28,10 +28,11 @@ public static class ProfileEndpoints
 
             var profiles = await db.Profiles
                 .Where(p => p.UserId == me.User.Id)
-                .OrderBy(p => p.Name)
+                .OrderByDescending(p => p.IsDefault).ThenBy(p => p.Name)
                 .Select(p => new ProfileResponse(
                     p.Id,
                     p.Name,
+                    p.IsDefault,
                     p.Templates.Count,
                     p.Resume != null,
                     p.Resume!.FileName,
@@ -57,11 +58,16 @@ public static class ProfileEndpoints
                 return Results.ValidationProblem(Problem("name", $"You already have a profile called \"{name}\"."));
 
             var profile = new Profile { UserId = me.User.Id, Name = name };
+
+            // The first profile is the default, so a single-profile user never has to think
+            // about the concept at all.
+            profile.IsDefault = !await db.Profiles.AnyAsync(p => p.UserId == me.User.Id, ct);
+
             db.Profiles.Add(profile);
             await db.SaveChangesAsync(ct);
 
             return Results.Created($"/api/profiles/{profile.Id}",
-                new ProfileResponse(profile.Id, profile.Name, 0, false, null, null, null, profile.CreatedUtc));
+                new ProfileResponse(profile.Id, profile.Name, profile.IsDefault, 0, false, null, null, null, profile.CreatedUtc));
         });
 
         group.MapPut("/{id:guid}", async (
@@ -84,6 +90,21 @@ public static class ProfileEndpoints
             return Results.NoContent();
         });
 
+        group.MapPost("/{id:guid}/default", async (
+            Guid id, ICurrentUserAccessor accessor, HttpContext http, AppDbContext db, CancellationToken ct) =>
+        {
+            var me = await accessor.GetAsync(http.User, ct);
+
+            var profile = await db.Profiles.FirstOrDefaultAsync(p => p.Id == id && p.UserId == me.User.Id, ct);
+            if (profile is null) return Results.NotFound();
+
+            await ClearDefaultsAsync(db, me.User.Id, id, ct);
+            profile.IsDefault = true;
+            await db.SaveChangesAsync(ct);
+
+            return Results.NoContent();
+        });
+
         group.MapDelete("/{id:guid}", async (
             Guid id, ICurrentUserAccessor accessor, HttpContext http, AppDbContext db, CancellationToken ct) =>
         {
@@ -91,8 +112,26 @@ public static class ProfileEndpoints
             var profile = await db.Profiles.FirstOrDefaultAsync(p => p.Id == id && p.UserId == me.User.Id, ct);
             if (profile is null) return Results.NotFound();
 
+            var wasDefault = profile.IsDefault;
+
             db.Profiles.Remove(profile);
             await db.SaveChangesAsync(ct);
+
+            // Never leave a user with profiles but no default.
+            if (wasDefault)
+            {
+                var replacement = await db.Profiles
+                    .Where(p => p.UserId == me.User.Id)
+                    .OrderBy(p => p.Name)
+                    .FirstOrDefaultAsync(ct);
+
+                if (replacement is not null)
+                {
+                    replacement.IsDefault = true;
+                    await db.SaveChangesAsync(ct);
+                }
+            }
+
             return Results.NoContent();
         });
 
@@ -174,6 +213,15 @@ public static class ProfileEndpoints
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });
+    }
+
+    private static async Task ClearDefaultsAsync(AppDbContext db, Guid userId, Guid? except, CancellationToken ct)
+    {
+        var others = await db.Profiles
+            .Where(p => p.UserId == userId && p.IsDefault && (except == null || p.Id != except))
+            .ToListAsync(ct);
+
+        foreach (var other in others) other.IsDefault = false;
     }
 
     internal static Dictionary<string, string[]> Problem(string field, string message) =>

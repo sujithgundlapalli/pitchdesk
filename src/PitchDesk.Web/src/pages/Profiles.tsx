@@ -96,6 +96,16 @@ export function Profiles() {
     }
   }
 
+  async function makeDefault(profile: Profile) {
+    try {
+      await api(`/api/profiles/${profile.id}/default`, { method: 'POST' })
+      toast.success(`"${profile.name}" is now your default profile.`)
+      await load()
+    } catch (problem) {
+      toast.error(problem instanceof Error ? problem.message : 'Could not set the default.')
+    }
+  }
+
   async function removeResume(profile: Profile) {
     if (!window.confirm(`Remove the resume from "${profile.name}"?`)) return
 
@@ -135,6 +145,7 @@ export function Profiles() {
               <div>
                 <div className="row" style={{ gap: '0.5rem' }}>
                   <h3>{profile.name}</h3>
+                  {profile.isDefault && <span className="pill pill-accent">Default</span>}
                   <span className="pill">{profile.templateCount} template{profile.templateCount === 1 ? '' : 's'}</span>
                   {profile.hasResume
                     ? <span className="pill pill-success">Resume attached</span>
@@ -162,6 +173,11 @@ export function Profiles() {
                 </button>
                 {profile.hasResume && (
                   <button className="btn btn-sm btn-ghost" onClick={() => void removeResume(profile)}>Remove</button>
+                )}
+                {!profile.isDefault && (
+                  <button className="btn btn-sm btn-ghost" onClick={() => void makeDefault(profile)}>
+                    Make default
+                  </button>
                 )}
                 <button className="btn btn-sm btn-ghost" onClick={() => open(profile)}>Rename</button>
                 <button className="btn btn-sm btn-danger" onClick={() => void remove(profile)}>Delete</button>

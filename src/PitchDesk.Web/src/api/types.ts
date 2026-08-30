@@ -8,6 +8,7 @@ export interface Me {
 export interface Profile {
   id: string
   name: string
+  isDefault: boolean
   templateCount: number
   hasResume: boolean
   resumeFileName: string | null

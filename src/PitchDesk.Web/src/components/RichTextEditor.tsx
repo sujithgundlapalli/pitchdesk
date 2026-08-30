@@ -1,5 +1,6 @@
 import { EditorContent, useEditor, type Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
+import { FontSize, TextStyle } from '@tiptap/extension-text-style'
 import { useCallback, useEffect, useRef } from 'react'
 
 const escapeHtml = (value: string) =>
@@ -30,6 +31,17 @@ function plainTextToHtml(text: string): string {
     .join('')
 }
 
+/**
+ * Matches the base size applied to outgoing mail in EmailSender, so the editor is a
+ * truthful preview rather than a different rendering of the same words.
+ */
+const SIZES = [
+  { label: 'Small', value: '12px' },
+  { label: 'Normal', value: '' },
+  { label: 'Large', value: '16px' },
+  { label: 'Larger', value: '18px' },
+]
+
 interface Props {
   value: string
   onChange: (html: string) => void
@@ -46,6 +58,8 @@ export function RichTextEditor({ value, onChange, placeholder }: Props) {
         heading: { levels: [2, 3] },
         link: { openOnClick: false, autolink: true, HTMLAttributes: { rel: 'noopener noreferrer' } },
       }),
+      TextStyle,
+      FontSize,
     ],
     content: value,
     onUpdate: ({ editor: instance }) => onChange(instance.getHTML()),
@@ -122,13 +136,28 @@ export function RichTextEditor({ value, onChange, placeholder }: Props) {
         {button('1. List', editor.isActive('orderedList'), () => editor.chain().focus().toggleOrderedList().run(), 'Numbered list')}
         {button('❝', editor.isActive('blockquote'), () => editor.chain().focus().toggleBlockquote().run(), 'Quote')}
         <span className="sep" />
+        <select
+          className="editor-size"
+          title="Font size"
+          value={(editor.getAttributes('textStyle').fontSize as string) ?? ''}
+          onChange={(event) => {
+            const size = event.target.value
+            if (size) editor.chain().focus().setFontSize(size).run()
+            else editor.chain().focus().unsetFontSize().run()
+          }}
+        >
+          {SIZES.map((size) => (
+            <option key={size.label} value={size.value}>{size.label}</option>
+          ))}
+        </select>
+        <span className="sep" />
         {button('Link', editor.isActive('link'), setLink, 'Insert or edit a link')}
         {button('Clear', false, () => editor.chain().focus().unsetAllMarks().clearNodes().run(), 'Strip formatting')}
       </div>
       <EditorContent editor={editor} />
       <div className="editor-foot">
-        Pasted text keeps its layout. When typing, <strong>Enter</strong> starts a paragraph and{' '}
-        <strong>Shift+Enter</strong> a new line.
+        Shown at the size recipients will see. Pasted text keeps its layout; when typing,{' '}
+        <strong>Enter</strong> starts a paragraph and <strong>Shift+Enter</strong> a new line.
       </div>
     </div>
   )

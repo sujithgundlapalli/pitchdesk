@@ -45,6 +45,9 @@ public sealed class MailKitEmailSender(
     ILogger<MailKitEmailSender> logger,
     IPlainTextConverter plainText) : IEmailSender
 {
+    private const string BaseBodyStyle =
+        "font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.5; color: #202124;";
+
     public async Task SendAsync(SmtpCredentials credentials, OutgoingEmail email, CancellationToken ct = default)
     {
         using var client = new SmtpClient();
@@ -82,7 +85,9 @@ public sealed class MailKitEmailSender(
         // SpamAssassin's MIME_HTML_ONLY penalty (+0.7) before anyone reads a word of it.
         var builder = new BodyBuilder
         {
-            HtmlBody = email.BodyHtml,
+            // Without an explicit base, every client picks its own size and family, so the
+            // editor can never be an honest preview. This matches .ProseMirror in styles.css.
+            HtmlBody = $"<div style=\"{BaseBodyStyle}\">{email.BodyHtml}</div>",
             TextBody = plainText.FromHtml(email.BodyHtml)
         };
 

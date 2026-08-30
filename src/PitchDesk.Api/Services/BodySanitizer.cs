@@ -43,7 +43,13 @@ public sealed class BodySanitizer : IBodySanitizer
         _sanitizer.AllowedSchemes.Add("mailto");
 
         _sanitizer.AllowedCssProperties.Clear();
-        foreach (var css in new[] { "color", "background-color", "font-weight", "font-style", "text-align", "text-decoration" })
+        foreach (var css in new[]
+                 {
+                     "color", "background-color", "font-weight", "font-style",
+                     "text-align", "text-decoration",
+                     // The editor's size control emits these.
+                     "font-size", "font-family", "line-height"
+                 })
         {
             _sanitizer.AllowedCssProperties.Add(css);
         }

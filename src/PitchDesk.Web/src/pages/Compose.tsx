@@ -46,7 +46,7 @@ export function Compose() {
         setTemplates(loadedTemplates)
 
         setAccountId(loadedAccounts.find((a) => a.isDefault)?.id ?? loadedAccounts[0]?.id ?? '')
-        setProfileId(loadedProfiles[0]?.id ?? '')
+        setProfileId(loadedProfiles.find((p) => p.isDefault)?.id ?? loadedProfiles[0]?.id ?? '')
       } catch (problem) {
         toast.error(problem instanceof Error ? problem.message : 'Could not load the compose screen.')
       } finally {
@@ -204,6 +204,31 @@ export function Compose() {
       </div>
 
       <div className="card card-pad stack">
+        <div className="compose-bar">
+          <div className="row small" style={{ flexWrap: 'wrap', gap: '0.4rem' }}>
+            {preflight ? (
+              <>
+                <span className="pill pill-accent">
+                  {preflight.recipientCount} recipient{preflight.recipientCount === 1 ? '' : 's'}
+                </span>
+                <span className="pill">{preflight.sentInLast24Hours} of {preflight.dailyCap} in 24h</span>
+                {preflight.invalidAddresses.length > 0 && (
+                  <span className="pill pill-danger">{preflight.invalidAddresses.length} invalid</span>
+                )}
+                {preflight.duplicates.length > 0 && (
+                  <span className="pill pill-warn">{preflight.duplicates.length} already contacted</span>
+                )}
+              </>
+            ) : (
+              <span className="muted">Add recipients below to begin.</span>
+            )}
+          </div>
+
+          <button className="btn btn-primary" onClick={() => void send()} disabled={!canSend}>
+            {sending ? 'Sending…' : hasUnacknowledgedDuplicates ? 'Send anyway' : 'Send'}
+          </button>
+        </div>
+
         <div className="field-row">
           <div>
             <label htmlFor="from">From</label>
@@ -344,17 +369,12 @@ export function Compose() {
           </div>
         )}
 
-        <div className="row-between">
-          <span className="small muted">
-            {hasUnacknowledgedDuplicates
-              ? 'Press send once to confirm the duplicates, again to go ahead.'
-              : (preflight?.validAddresses.length ?? 0) > 3
-                ? 'Sent one at a time with a short pause between each, so this takes a minute or two. Leave the page open.'
-                : 'Send a copy to yourself first by putting your own address in To.'}
-          </span>
-          <button className="btn btn-primary btn-lg" onClick={() => void send()} disabled={!canSend}>
-            {sending ? 'Sending…' : hasUnacknowledgedDuplicates ? 'Send anyway' : 'Send'}
-          </button>
+        <div className="small muted">
+          {hasUnacknowledgedDuplicates
+            ? 'Press send once to confirm the duplicates, again to go ahead.'
+            : (preflight?.validAddresses.length ?? 0) > 3
+              ? 'Sent one at a time with a short pause between each, so this takes a minute or two. Leave the page open.'
+              : 'Send a copy to yourself first by putting your own address in To.'}
         </div>
       </div>
     </>
