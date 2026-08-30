@@ -1,8 +1,11 @@
-# PitchDesk — Locked Design
+# PitchDesk — Design
 
 **One-line:** An outreach workspace for job seekers — keep role-specific pitches and resumes in one place, and send them from your own email address in two clicks.
 
-Status: **LOCKED** as of 2026-08-24. Every decision below was confirmed by the product owner. Changes go through a new revision, not an edit.
+This is the design of record: **as built and deployed**, not as proposed. Every decision here was
+confirmed by the product owner and is live. Changes go through a new revision, not a silent edit.
+
+For *how to build it*, see [SETUP.md](SETUP.md). This document is *why it is the way it is*.
 
 ---
 
@@ -245,9 +248,55 @@ Single environment (production). No staging — a second environment would rough
 
 ---
 
-## 10. Known limits, stated plainly
+## 10. Security decisions
+
+These were not part of the original brief. Each came out of review or a live failure, and each is
+load-bearing — removing one reopens a real hole.
+
+**PitchDesk authorises; Entra only authenticates.** A valid token is not sufficient. On first
+sign-in the address must match an *Approved* `AccessRequest` or appear in `Admin__Emails`, or the
+request is refused and no user row is created. Without this, anyone who obtained an account in the
+directory would provision themselves into the app. It also removes a dependency on the Entra
+self-service sign-up toggle, which is unreachable for a personal Microsoft account acting as tenant
+admin (see SETUP.md §4).
+
+**`UseForwardedHeaders` runs first in the pipeline.** Behind the Container Apps ingress,
+`RemoteIpAddress` is the proxy's address and identical for every visitor. Without this the public
+rate limiter partitions on a constant key, and the signup form throttles all visitors together at
+five requests per fifteen minutes — the first five submissions of any window lock everyone else out.
+
+**Duplicate detection matches whole addresses.** Recipient lists are stored semicolon-joined; a
+substring check made `a@x.com` collide with a stored `ba@x.com`.
+
+**The duplicate confirmation is enforced server-side.** The client shows the warning, but the server
+re-checks rather than trusting a flag in the request body.
+
+**`InvariantGlobalization` must stay off, and the runtime image must carry ICU.**
+`Microsoft.Data.SqlClient` throws `Globalization Invariant Mode is not supported` on its first
+connection otherwise. This is why the final stage is Debian `aspnet:10.0` rather than Alpine.
+
+**Dependency floors are security floors, not preferences:**
+
+| Package | Minimum | Why |
+|---|---|---|
+| MailKit | 4.16.0 | STARTTLS response injection enabling SASL downgrade — and STARTTLS is exactly how we reach Gmail |
+| MimeKit | 4.16.0 | CRLF injection in quoted local-parts → SMTP command injection. Directly reachable: users paste arbitrary addresses into To/Cc/Bcc |
+| HtmlSanitizer | 9.2.1039 | Two XSS bypasses (foreign content, `<template>`). This is the component sanitising template bodies. Also clears the AngleSharp advisory |
+
+Downgrading any of those three reintroduces a vulnerability that this application's own code paths
+reach.
+
+**Stored SMTP credentials are write-only.** Once saved, no endpoint returns the plaintext; the UI
+offers Replace, never Reveal. Decryption happens in memory at send time and is never logged.
+
+---
+
+## 11. Known limits, stated plainly
 
 - Gmail free accounts cap around 500 recipients per day. PitchDesk warns before you get there but cannot raise the ceiling.
 - Mail is sent by real SMTP from your own mailbox, so deliverability is your mailbox's reputation — which is the point, and is why a relay service was rejected.
 - No merge fields in v1. Every recipient of one send receives an identical body.
 - The send is synchronous: no queue, no retry. A failure is reported immediately and logged, and you press send again.
+- No custom domain. The Azure-provided URL is free and carries a managed certificate; a domain name is the only component of this system that would cost money.
+- Cold start is real. Container wake plus a serverless database resume means the first request after a long idle can take up to about a minute. Keeping either warm would break the free grant, so this is a deliberate trade, not an oversight.
+- One environment. A staging environment would roughly double the pressure on both free allowances.

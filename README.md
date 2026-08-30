@@ -3,8 +3,9 @@
 An outreach workspace for job seekers. Keep a pitch and a resume for every role you chase, and
 send them from your own email address.
 
-- **Design of record:** [docs/DESIGN.md](docs/DESIGN.md)
-- **Setup runbook** (Entra, Azure SQL, Container Apps, Gmail, Azure DevOps): [docs/SETUP.md](docs/SETUP.md)
+- **[docs/DESIGN.md](docs/DESIGN.md)** — why it is built this way: decisions, data model, auth, security
+- **[docs/SETUP.md](docs/SETUP.md)** — how to build and run it: Entra, Azure SQL, Container Apps, Gmail,
+  Azure DevOps, plus rebuild-from-nothing and every trap we hit
 
 ```
 PitchDesk.sln
@@ -118,7 +119,7 @@ DESIGN.md §6.
 ## Things worth knowing before you change something
 
 - `Security__EncryptionKey` must never change casually. If it does, every stored App Password
-  becomes unreadable and each user has to re-enter theirs. Rotation procedure: SETUP.md §11.
+  becomes unreadable and each user has to re-enter theirs. Rotation procedure: SETUP.md §12.
 - Migrations are applied by the pipeline, never on startup. Startup migration on a scale-to-zero
   host with more than one replica is a good way to corrupt a schema.
 - `/healthz` deliberately does not touch the database. If it did, the container probe would keep
