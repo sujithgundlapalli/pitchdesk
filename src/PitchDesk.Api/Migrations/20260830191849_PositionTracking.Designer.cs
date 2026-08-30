@@ -12,7 +12,7 @@ using PitchDesk.Api.Data;
 namespace PitchDesk.Api.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20260830181642_PositionTracking")]
+    [Migration("20260830191849_PositionTracking")]
     partial class PositionTracking
     {
         /// <inheritdoc />
@@ -403,8 +403,7 @@ namespace PitchDesk.Api.Migrations
                 {
                     b.HasOne("PitchDesk.Api.Domain.Profile", "Profile")
                         .WithMany()
-                        .HasForeignKey("ProfileId")
-                        .OnDelete(DeleteBehavior.SetNull);
+                        .HasForeignKey("ProfileId");
 
                     b.HasOne("PitchDesk.Api.Domain.AppUser", "User")
                         .WithMany()
@@ -443,8 +442,7 @@ namespace PitchDesk.Api.Migrations
                 {
                     b.HasOne("PitchDesk.Api.Domain.Position", "Position")
                         .WithMany()
-                        .HasForeignKey("PositionId")
-                        .OnDelete(DeleteBehavior.SetNull);
+                        .HasForeignKey("PositionId");
 
                     b.HasOne("PitchDesk.Api.Domain.AppUser", "User")
                         .WithMany()

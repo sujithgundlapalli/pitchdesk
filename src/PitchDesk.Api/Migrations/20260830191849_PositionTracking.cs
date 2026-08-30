@@ -51,8 +51,7 @@ namespace PitchDesk.Api.Migrations
                         name: "FK_Positions_Profiles_ProfileId",
                         column: x => x.ProfileId,
                         principalTable: "Profiles",
-                        principalColumn: "Id",
-                        onDelete: ReferentialAction.SetNull);
+                        principalColumn: "Id");
                 });
 
             migrationBuilder.CreateIndex(
@@ -80,8 +79,7 @@ namespace PitchDesk.Api.Migrations
                 table: "SentEmails",
                 column: "PositionId",
                 principalTable: "Positions",
-                principalColumn: "Id",
-                onDelete: ReferentialAction.SetNull);
+                principalColumn: "Id");
         }
 
         /// <inheritdoc />

@@ -400,8 +400,7 @@ namespace PitchDesk.Api.Migrations
                 {
                     b.HasOne("PitchDesk.Api.Domain.Profile", "Profile")
                         .WithMany()
-                        .HasForeignKey("ProfileId")
-                        .OnDelete(DeleteBehavior.SetNull);
+                        .HasForeignKey("ProfileId");
 
                     b.HasOne("PitchDesk.Api.Domain.AppUser", "User")
                         .WithMany()
@@ -440,8 +439,7 @@ namespace PitchDesk.Api.Migrations
                 {
                     b.HasOne("PitchDesk.Api.Domain.Position", "Position")
                         .WithMany()
-                        .HasForeignKey("PositionId")
-                        .OnDelete(DeleteBehavior.SetNull);
+                        .HasForeignKey("PositionId");
 
                     b.HasOne("PitchDesk.Api.Domain.AppUser", "User")
                         .WithMany()
