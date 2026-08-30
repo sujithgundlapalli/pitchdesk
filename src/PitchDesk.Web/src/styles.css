@@ -297,6 +297,15 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .btn:focus-vi
   content: attr(data-placeholder); color: var(--text-faint); float: left; height: 0; pointer-events: none;
 }
 
+.editor-foot {
+  border-top: 1px solid var(--border);
+  padding: 0.35rem 0.6rem;
+  font-size: 0.76rem;
+  color: var(--text-faint);
+  background: var(--surface-2);
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+
 .preview { border: 1px solid var(--border); border-radius: var(--radius); padding: 0.9rem; background: var(--surface-2); font-size: 0.9rem; }
 .preview :first-child { margin-top: 0; }
 .preview :last-child { margin-bottom: 0; }

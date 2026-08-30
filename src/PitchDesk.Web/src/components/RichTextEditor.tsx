@@ -1,6 +1,34 @@
-import { EditorContent, useEditor } from '@tiptap/react'
+import { EditorContent, useEditor, type Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
+
+const escapeHtml = (value: string) =>
+  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+/**
+ * ProseMirror's default plain-text paste makes every newline a new paragraph, which
+ * spreads a pasted signature into five separately-spaced blocks.
+ *
+ * Text pasted from a plain editor follows the opposite convention, and it is the one
+ * people actually expect: a single newline is a line break, a blank line is a paragraph
+ * break. Reproducing that means what lands in the editor matches what was copied.
+ */
+function plainTextToHtml(text: string): string {
+  const normalised = text
+    .replace(/\r\n?/g, '\n')
+    .replace(/^\n+|\n+$/g, '')
+
+  if (normalised.length === 0) return ''
+
+  return normalised
+    .split(/\n[ \t]*\n/)
+    .map((block) =>
+      block.length === 0
+        ? '<p></p>'
+        : `<p>${block.split('\n').map(escapeHtml).join('<br>')}</p>`,
+    )
+    .join('')
+}
 
 interface Props {
   value: string
@@ -9,6 +37,9 @@ interface Props {
 }
 
 export function RichTextEditor({ value, onChange, placeholder }: Props) {
+  // handlePaste is configured before the editor exists, so reach it through a ref.
+  const editorRef = useRef<Editor | null>(null)
+
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -22,8 +53,27 @@ export function RichTextEditor({ value, onChange, placeholder }: Props) {
       attributes: {
         'aria-label': placeholder ?? 'Email body',
       },
+      handlePaste: (_view, event) => {
+        const text = event.clipboardData?.getData('text/plain')
+        const html = event.clipboardData?.getData('text/html')
+
+        // Anything carrying an HTML flavour (Word, Outlook, a web page) already has real
+        // structure - leave TipTap to handle it. Only plain text needs interpreting.
+        if (html || !text || !text.includes('\n')) return false
+
+        const converted = plainTextToHtml(text)
+        if (converted.length === 0) return false
+
+        event.preventDefault()
+        editorRef.current?.commands.insertContent(converted)
+        return true
+      },
     },
   })
+
+  useEffect(() => {
+    editorRef.current = editor
+  }, [editor])
 
   // Keep the editor in step when the parent swaps the whole document, e.g. when a
   // different template is selected. Comparing first avoids stomping the caret.
@@ -76,6 +126,10 @@ export function RichTextEditor({ value, onChange, placeholder }: Props) {
         {button('Clear', false, () => editor.chain().focus().unsetAllMarks().clearNodes().run(), 'Strip formatting')}
       </div>
       <EditorContent editor={editor} />
+      <div className="editor-foot">
+        Pasted text keeps its layout. When typing, <strong>Enter</strong> starts a paragraph and{' '}
+        <strong>Shift+Enter</strong> a new line.
+      </div>
     </div>
   )
 }
