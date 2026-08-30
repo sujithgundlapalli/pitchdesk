@@ -114,6 +114,14 @@ public static class ProfileEndpoints
 
             var wasDefault = profile.IsDefault;
 
+            // The FK is NO ACTION at the database level (see AppDbContext for why), so the
+            // positions have to be detached here or the delete fails.
+            var linkedPositions = await db.Positions
+                .Where(p => p.ProfileId == profile.Id)
+                .ToListAsync(ct);
+
+            foreach (var linked in linkedPositions) linked.ProfileId = null;
+
             db.Profiles.Remove(profile);
             await db.SaveChangesAsync(ct);
 

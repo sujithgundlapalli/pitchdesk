@@ -88,8 +88,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.MessageId).HasMaxLength(300);
 
             // Emails survive the position being deleted; they are the record of what happened.
+            // NO ACTION in the database for the same multiple-cascade-path reason as above.
+            // Nothing in the app deletes a Position - closing is the only end state - so this
+            // is only reachable by deleting rows by hand.
             e.HasOne(x => x.Position).WithMany()
-                .HasForeignKey(x => x.PositionId).OnDelete(DeleteBehavior.SetNull);
+                .HasForeignKey(x => x.PositionId).OnDelete(DeleteBehavior.ClientSetNull);
 
             e.HasIndex(x => new { x.UserId, x.SentUtc });
             e.HasIndex(x => new { x.EmailAccountId, x.SentUtc });
@@ -109,8 +112,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
             // Deleting a profile must not take its positions with it - the conversation
             // outlives the pitch it came from.
+            //
+            // SET NULL is not available here: AppUsers already cascades to both Positions and
+            // Profiles, so a second route from AppUsers -> Profiles -> Positions gives SQL
+            // Server multiple cascade paths and it rejects the constraint (error 1785).
+            // ClientSetNull means NO ACTION in the database; ProfileEndpoints detaches the
+            // positions explicitly before deleting a profile.
             e.HasOne(x => x.Profile).WithMany()
-                .HasForeignKey(x => x.ProfileId).OnDelete(DeleteBehavior.SetNull);
+                .HasForeignKey(x => x.ProfileId).OnDelete(DeleteBehavior.ClientSetNull);
 
             e.HasIndex(x => new { x.UserId, x.Status });
             e.HasIndex(x => new { x.UserId, x.RecruiterEmail });

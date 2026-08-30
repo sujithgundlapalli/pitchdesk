@@ -132,6 +132,15 @@ Storage cost is roughly 1 KB per send — thousands of sends stay far inside the
 | ClosedUtc / ClosingNote | | note is free text, up to 500 chars |
 | CreatedUtc | datetime2 | |
 
+**Both foreign keys out of `Position` are NO ACTION at the database level, not SET NULL.**
+`AppUsers` already cascades to `Positions` and to `Profiles`, so a `Profiles → Positions` cascade
+would give SQL Server two routes from `AppUsers` to `Positions` and it rejects the constraint
+outright (error 1785). EF's `ClientSetNull` keeps the intent — a position outlives the profile it
+was pitched from — and `ProfileEndpoints` detaches positions explicitly before deleting a profile.
+The same applies to `SentEmails.PositionId`. Consequence: deleting an `AppUser` row directly in SQL
+may hit a constraint error; the app disables users rather than deleting them, so this is only
+reachable by hand.
+
 **Deliberately not unique** on `(UserId, RecruiterEmail, Name)`. "At most one *open* position per
 triple" is enforced in code instead, so hearing about the same role again after closing produces a
 second, separate conversation rather than resurrecting the first — closing then means something.
