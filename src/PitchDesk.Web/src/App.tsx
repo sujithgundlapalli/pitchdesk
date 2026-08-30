@@ -10,6 +10,7 @@ import { Admin } from './pages/Admin'
 import { Compose } from './pages/Compose'
 import { History } from './pages/History'
 import { Landing } from './pages/Landing'
+import { Positions } from './pages/Positions'
 import { Profiles } from './pages/Profiles'
 import { RequestAccess } from './pages/RequestAccess'
 import { Senders } from './pages/Senders'
@@ -89,6 +90,7 @@ export function App() {
                 <Route path="compose" element={<Compose />} />
                 <Route path="templates" element={<Templates />} />
                 <Route path="profiles" element={<Profiles />} />
+                <Route path="positions" element={<Positions />} />
                 <Route path="history" element={<History />} />
                 <Route path="senders" element={<Senders />} />
                 <Route

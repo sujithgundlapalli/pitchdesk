@@ -156,6 +156,52 @@ namespace PitchDesk.Api.Migrations
                     b.ToTable("EmailAccounts", (string)null);
                 });
 
+            modelBuilder.Entity("PitchDesk.Api.Domain.Position", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ClosedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ClosingNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid?>("ProfileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("RecruiterEmail")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<byte>("Status")
+                        .HasColumnType("tinyint");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProfileId");
+
+                    b.HasIndex("UserId", "RecruiterEmail");
+
+                    b.HasIndex("UserId", "Status");
+
+                    b.ToTable("Positions", (string)null);
+                });
+
             modelBuilder.Entity("PitchDesk.Api.Domain.Profile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -241,6 +287,13 @@ namespace PitchDesk.Api.Migrations
                     b.Property<bool>("HadResume")
                         .HasColumnType("bit");
 
+                    b.Property<string>("MessageId")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<Guid?>("PositionId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid?>("ProfileId")
                         .HasColumnType("uniqueidentifier");
 
@@ -284,6 +337,8 @@ namespace PitchDesk.Api.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("EmailAccountId", "SentUtc");
+
+                    b.HasIndex("PositionId", "SentUtc");
 
                     b.HasIndex("UserId", "SentUtc");
 
@@ -341,6 +396,24 @@ namespace PitchDesk.Api.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("PitchDesk.Api.Domain.Position", b =>
+                {
+                    b.HasOne("PitchDesk.Api.Domain.Profile", "Profile")
+                        .WithMany()
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("PitchDesk.Api.Domain.AppUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Profile");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("PitchDesk.Api.Domain.Profile", b =>
                 {
                     b.HasOne("PitchDesk.Api.Domain.AppUser", "User")
@@ -365,11 +438,18 @@ namespace PitchDesk.Api.Migrations
 
             modelBuilder.Entity("PitchDesk.Api.Domain.SentEmail", b =>
                 {
+                    b.HasOne("PitchDesk.Api.Domain.Position", "Position")
+                        .WithMany()
+                        .HasForeignKey("PositionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("PitchDesk.Api.Domain.AppUser", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("Position");
 
                     b.Navigation("User");
                 });

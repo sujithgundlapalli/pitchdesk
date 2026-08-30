@@ -159,6 +159,7 @@ app.MapTemplateEndpoints();
 app.MapEmailAccountEndpoints();
 app.MapSendEndpoints();
 app.MapHistoryEndpoints();
+app.MapPositionEndpoints();
 app.MapPublicEndpoints();
 app.MapAdminEndpoints();
 

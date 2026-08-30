@@ -79,6 +79,25 @@ full batch takes a minute or two — leave the page open.
 
 ---
 
+## 6 · Tracking a position
+
+Tick **Track this position** before sending and give the role a name. It then appears under
+**Positions**, showing how many emails you have sent, when the last one went, and how long ago.
+
+Tracking needs exactly one address in To — a position is one recruiter offering one role.
+
+On the Positions tab:
+
+- **Follow up** opens EmailAssist with the recruiter and position locked and everything else
+  prefilled. The follow-up threads into the original conversation rather than arriving as a fresh
+  cold email.
+- **Emails** expands the full list, so you can see how often you have actually followed up.
+- **Close** ends the conversation, with an optional note. It warns if fewer than 30 days have passed
+  since your first email — most replies come after the second or third contact.
+- **Rename** fixes a typo. The recruiter address is fixed once set.
+
+---
+
 ## Good to know
 
 - Editing subject or body before sending affects that send only; the template is unchanged.

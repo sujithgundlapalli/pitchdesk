@@ -85,6 +85,36 @@ public class Template
     public DateTime UpdatedUtc { get; set; } = DateTime.UtcNow;
 }
 
+public enum PositionStatus : byte
+{
+    Open = 0,
+    Closed = 1
+}
+
+/// <summary>
+/// One role, offered by one recruiter. Identified by recruiter address plus name, but not
+/// uniquely constrained: closing a position and later hearing about the same role again
+/// should produce a second, separate conversation rather than reopening the first.
+/// </summary>
+public class Position
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserId { get; set; }
+    public AppUser? User { get; set; }
+
+    public string RecruiterEmail { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Provenance: the profile it was first pitched from. Not updated afterwards.</summary>
+    public Guid? ProfileId { get; set; }
+    public Profile? Profile { get; set; }
+
+    public PositionStatus Status { get; set; } = PositionStatus.Open;
+    public DateTime? ClosedUtc { get; set; }
+    public string? ClosingNote { get; set; }
+    public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+}
+
 public enum SendStatus : byte
 {
     Sent = 1,
@@ -101,6 +131,13 @@ public class SentEmail
     public Guid EmailAccountId { get; set; }
     public Guid? ProfileId { get; set; }
     public Guid? TemplateId { get; set; }
+
+    /// <summary>Set only when the send was tracked against a position.</summary>
+    public Guid? PositionId { get; set; }
+    public Position? Position { get; set; }
+
+    /// <summary>The RFC Message-ID actually sent, so follow-ups can thread against it.</summary>
+    public string? MessageId { get; set; }
 
     public string FromAddress { get; set; } = string.Empty;
     public string ProfileName { get; set; } = string.Empty;

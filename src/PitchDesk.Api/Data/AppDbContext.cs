@@ -12,6 +12,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Template> Templates => Set<Template>();
     public DbSet<SentEmail> SentEmails => Set<SentEmail>();
     public DbSet<AccessRequest> AccessRequests => Set<AccessRequest>();
+    public DbSet<Position> Positions => Set<Position>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -84,8 +85,35 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.ErrorMessage).HasMaxLength(1000);
             e.HasOne(x => x.User).WithMany()
                 .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.MessageId).HasMaxLength(300);
+
+            // Emails survive the position being deleted; they are the record of what happened.
+            e.HasOne(x => x.Position).WithMany()
+                .HasForeignKey(x => x.PositionId).OnDelete(DeleteBehavior.SetNull);
+
             e.HasIndex(x => new { x.UserId, x.SentUtc });
             e.HasIndex(x => new { x.EmailAccountId, x.SentUtc });
+            e.HasIndex(x => new { x.PositionId, x.SentUtc });
+        });
+
+        b.Entity<Position>(e =>
+        {
+            e.ToTable("Positions");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.RecruiterEmail).HasMaxLength(256).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(200).IsRequired();
+            e.Property(x => x.ClosingNote).HasMaxLength(500);
+
+            e.HasOne(x => x.User).WithMany()
+                .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+
+            // Deleting a profile must not take its positions with it - the conversation
+            // outlives the pitch it came from.
+            e.HasOne(x => x.Profile).WithMany()
+                .HasForeignKey(x => x.ProfileId).OnDelete(DeleteBehavior.SetNull);
+
+            e.HasIndex(x => new { x.UserId, x.Status });
+            e.HasIndex(x => new { x.UserId, x.RecruiterEmail });
         });
 
         b.Entity<AccessRequest>(e =>

@@ -16,12 +16,16 @@ public sealed record OutgoingEmail(
     IReadOnlyList<string> Bcc,
     string Subject,
     string BodyHtml,
-    EmailAttachment? Attachment);
+    EmailAttachment? Attachment,
+    // Threading. Set on a follow-up so it lands inside the existing conversation
+    // rather than beside it as a fresh cold email.
+    string? InReplyTo = null,
+    IReadOnlyList<string>? References = null);
 
 public sealed record SmtpCredentials(string Host, int Port, bool UseStartTls, string Username, string Password);
 
 /// <summary>Per-message result of a batch. A failure never aborts the rest of the batch.</summary>
-public sealed record SendOutcome(OutgoingEmail Email, bool Succeeded, string? Error);
+public sealed record SendOutcome(OutgoingEmail Email, bool Succeeded, string? Error, string? MessageId);
 
 public interface IEmailSender
 {
@@ -81,6 +85,13 @@ public sealed class MailKitEmailSender(
             message.MessageId = MimeUtils.GenerateMessageId(email.FromAddress[(atIndex + 1)..]);
         }
 
+        if (!string.IsNullOrWhiteSpace(email.InReplyTo)) message.InReplyTo = email.InReplyTo;
+
+        if (email.References is { Count: > 0 })
+        {
+            foreach (var reference in email.References) message.References.Add(reference);
+        }
+
         // multipart/alternative, text part first. An HTML-only message picks up
         // SpamAssassin's MIME_HTML_ONLY penalty (+0.7) before anyone reads a word of it.
         var builder = new BodyBuilder
@@ -134,17 +145,20 @@ public sealed class MailKitEmailSender(
                 }
 
                 var email = messages[index];
+                var message = Build(email);
 
                 try
                 {
-                    await client.SendAsync(Build(email), ct);
-                    outcomes.Add(new SendOutcome(email, true, null));
+                    await client.SendAsync(message, ct);
+
+                    // Kept so a later follow-up can thread against it.
+                    outcomes.Add(new SendOutcome(email, true, null, message.MessageId));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     // One bad address must not cost the rest of the batch.
                     logger.LogWarning(ex, "Send failed for {Recipient}", email.To.FirstOrDefault());
-                    outcomes.Add(new SendOutcome(email, false, ex.Message));
+                    outcomes.Add(new SendOutcome(email, false, ex.Message, null));
                 }
             }
         }

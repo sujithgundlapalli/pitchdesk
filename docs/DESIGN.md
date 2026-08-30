@@ -42,6 +42,8 @@ AppUser  1───*  Profile             (a role you apply for: ".NET Developer
 Profile  1───1  Resume              (stored inline on Profile; exactly one)
 Profile  1───*  Template            (one flagged IsDefault at any time)
 AppUser  1───*  SentEmail           (send log, metadata only)
+AppUser  1───*  Position            (one recruiter × one role)
+Position 1───*  SentEmail           (nullable: most sends are untracked)
                 AccessRequest       (standalone; public signup queue)
 ```
 
@@ -117,6 +119,28 @@ That keeps duplicate detection exact and lets History show precisely which recip
 
 Storage cost is roughly 1 KB per send — thousands of sends stay far inside the 32 GB free allowance.
 
+### Position — one recruiter, one role
+
+| Column | Type | Notes |
+|---|---|---|
+| Id | uniqueidentifier PK | |
+| UserId | FK → AppUser | |
+| RecruiterEmail | nvarchar(256) | the TO address |
+| Name | nvarchar(200) | friendly role name |
+| ProfileId | FK → Profile, nullable | provenance: what it was first pitched from. Never updated |
+| Status | tinyint | Open / Closed |
+| ClosedUtc / ClosingNote | | note is free text, up to 500 chars |
+| CreatedUtc | datetime2 | |
+
+**Deliberately not unique** on `(UserId, RecruiterEmail, Name)`. "At most one *open* position per
+triple" is enforced in code instead, so hearing about the same role again after closing produces a
+second, separate conversation rather than resurrecting the first — closing then means something.
+
+**Email counts and dates are derived, never stored.** A denormalised counter drifts the moment
+anything writes outside the happy path, and the correlated subqueries cost nothing at this volume.
+Only *successful* sends count: a failed send is visible in the position's email list but does not
+inflate the count or reset the staleness clock, because you did not actually reach anyone.
+
 ### AccessRequest — public signup queue
 `Id, Email, Note, Status (Pending/Approved/Rejected), RequestedUtc, HandledUtc, HandledByUserId, SourceIpHash`
 
@@ -132,6 +156,7 @@ Storage cost is roughly 1 KB per send — thousands of sends stay far inside the
 - **Profiles** — list, create, rename, delete. Resume upload / download / replace. Template count per profile
 - **Templates** — grouped by profile. TipTap rich-text editor with links, bold/italic, lists, headings. Name, subject, body. Set default
 - **EmailAssist** — the compose screen (§5)
+- **Positions** — tracked roles, stalest first, with never-sent at the very top. Expandable to the full email list, with follow-up, rename and close-with-note
 - **History** — sent log, filterable by profile and date, with an "already contacted" lookup by address
 - **Admin** (admins only) — pending access requests, provisioning checklist, user list with enable/disable
 
@@ -171,7 +196,15 @@ Compose screen inputs: sender email account · profile · template · TO / CC / 
 4. The profile's resume is attached automatically when present.
 5. Sending: MailKit → the account's SMTP host, STARTTLS, credentials decrypted in memory only, never logged. The whole batch travels over **one** SMTP session — reconnecting per message is slow and looks worse to the provider — with a **randomised pause of 1.5–4 seconds between messages** so a batch does not leave as one burst.
 6. A failure on one address never aborts the batch. Each message produces its own `SentEmail` row, success or failure, and the response reports what succeeded and what did not.
-7. Messages are **multipart/alternative**: a genuine plain-text rendering first, HTML second. HTML-only mail collects SpamAssassin's `MIME_HTML_ONLY` penalty (+0.7) before a filter reads a word of the content.
+7. **Tracking and threading.** Ticking "track this position" on a first send requires exactly one TO
+   recipient — a position is one recruiter offering one role, so a single name across five
+   recruiters would be meaningless — and upserts a `Position`, stamping its id onto the
+   `SentEmail` row. A follow-up carries the `PositionId` explicitly in the request, so attribution
+   is never inferred from address or subject. Follow-ups set `In-Reply-To` and a full `References`
+   chain from the position's prior Message-IDs and prefix `Re:`, landing inside the recruiter's
+   existing thread. The duplicate-contact guard is skipped for follow-ups, which are repeat contact
+   by definition.
+8. Messages are **multipart/alternative**: a genuine plain-text rendering first, HTML second. HTML-only mail collects SpamAssassin's `MIME_HTML_ONLY` penalty (+0.7) before a filter reads a word of the content.
 
 **Guards**
 - Soft daily cap of 400 recipients per email account per rolling 24 h (Gmail's real limit is ~500/day; hitting it gets the account temporarily locked out of SMTP).

@@ -64,7 +64,12 @@ public record SendRequest(
     string Subject,
     string BodyHtml,
     bool AttachResume,
-    bool ConfirmedDuplicates);
+    bool ConfirmedDuplicates,
+    // Set on a follow-up: attribution is explicit, never inferred from the address.
+    Guid? PositionId,
+    // Set on a first tracked send.
+    bool NeedsFollowUp,
+    string? PositionName);
 
 public record SendPreflightRequest(Guid EmailAccountId, string To, string? Cc, string? Bcc);
 
@@ -133,3 +138,32 @@ public record AdminUserResponse(
     DateTime? LastLoginUtc);
 
 public record AdminUserUpdate(bool IsActive);
+
+// ---------- positions ----------
+public record PositionResponse(
+    Guid Id,
+    string Name,
+    string RecruiterEmail,
+    Guid? ProfileId,
+    string? ProfileName,
+    string Status,
+    int EmailCount,
+    DateTime? FirstContactedUtc,
+    DateTime? LastContactedUtc,
+    DateTime CreatedUtc,
+    DateTime? ClosedUtc,
+    string? ClosingNote);
+
+public record PositionEmail(
+    Guid Id,
+    DateTime SentUtc,
+    string Subject,
+    string TemplateName,
+    string Status,
+    string? ErrorMessage,
+    bool WasEdited,
+    bool HadResume);
+
+public record ClosePositionRequest(string? Note);
+
+public record RenamePositionRequest(string Name);

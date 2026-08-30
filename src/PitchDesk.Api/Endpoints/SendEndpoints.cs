@@ -125,6 +125,69 @@ public static class SendEndpoints
 
             var recipientCount = to.Valid.Count + ccList.Count + bccList.Count;
 
+            // ---------------------------------------------------------------- position
+            Position? position = null;
+            var isFollowUp = request.PositionId is not null;
+
+            if (isFollowUp)
+            {
+                position = await db.Positions
+                    .FirstOrDefaultAsync(p => p.Id == request.PositionId && p.UserId == me.User.Id, ct);
+
+                if (position is null)
+                    return Results.ValidationProblem(
+                        ProfileEndpoints.Problem("positionId", "That position no longer exists."));
+
+                if (position.Status == PositionStatus.Closed)
+                    return Results.ValidationProblem(
+                        ProfileEndpoints.Problem("positionId", "That position is closed. Reopen the conversation with a new send."));
+
+                if (to.Valid.Count != 1 ||
+                    !string.Equals(to.Valid[0], position.RecruiterEmail, StringComparison.OrdinalIgnoreCase))
+                {
+                    return Results.ValidationProblem(ProfileEndpoints.Problem("to",
+                        $"A follow-up goes to the recruiter on the position ({position.RecruiterEmail}) and nobody else."));
+                }
+            }
+            else if (request.NeedsFollowUp)
+            {
+                if (string.IsNullOrWhiteSpace(request.PositionName))
+                    return Results.ValidationProblem(
+                        ProfileEndpoints.Problem("positionName", "Name the position you want to track."));
+
+                if (to.Valid.Count != 1)
+                    return Results.ValidationProblem(ProfileEndpoints.Problem("to",
+                        "Tracking needs exactly one recipient - a position is one recruiter offering one role. " +
+                        "Send to the rest separately, or untick follow-up."));
+
+                var positionName = request.PositionName.Trim();
+                if (positionName.Length > 200)
+                    return Results.ValidationProblem(
+                        ProfileEndpoints.Problem("positionName", "Keep the position name under 200 characters."));
+
+                var recruiter = to.Valid[0];
+
+                // Attach to the open conversation if there is one; a closed position stays
+                // closed and a genuinely new opportunity gets its own row.
+                position = await db.Positions.FirstOrDefaultAsync(
+                    p => p.UserId == me.User.Id &&
+                         p.RecruiterEmail == recruiter &&
+                         p.Name == positionName &&
+                         p.Status == PositionStatus.Open, ct);
+
+                if (position is null)
+                {
+                    position = new Position
+                    {
+                        UserId = me.User.Id,
+                        RecruiterEmail = recruiter,
+                        Name = positionName,
+                        ProfileId = profile.Id
+                    };
+                    db.Positions.Add(position);
+                }
+            }
+
             var dayAgo = DateTime.UtcNow.AddHours(-24);
             var sentToday = await db.SentEmails
                 .Where(s => s.EmailAccountId == account.Id && s.SentUtc >= dayAgo && s.Status == SendStatus.Sent)
@@ -143,8 +206,10 @@ public static class SendEndpoints
                     "so the send was stopped. Try again later or use another sender address."));
 
             // The client shows the duplicate warning, but the server must not take its
-            // word for it: re-check here and refuse until the caller confirms.
-            if (!request.ConfirmedDuplicates)
+            // word for it: re-check here and refuse until the caller confirms. Skipped for a
+            // follow-up, which is deliberately a repeat contact - warning every time would be
+            // pure noise and would force a double-click on every send.
+            if (!request.ConfirmedDuplicates && !isFollowUp)
             {
                 var since = DateTime.UtcNow.AddDays(-options.DuplicateLookbackDays);
                 var everyone = to.Valid.Concat(ccList).Concat(bccList).ToList();
@@ -168,6 +233,32 @@ public static class SendEndpoints
             }
 
             var subject = request.Subject.Trim();
+
+            string? inReplyTo = null;
+            IReadOnlyList<string>? references = null;
+
+            if (isFollowUp && position is not null)
+            {
+                // Reference every message we have already sent on this position, oldest first,
+                // so the recruiter's client threads it into the existing conversation.
+                var chain = await db.SentEmails
+                    .Where(s => s.PositionId == position.Id
+                                && s.Status == SendStatus.Sent
+                                && s.MessageId != null)
+                    .OrderBy(s => s.SentUtc)
+                    .Select(s => s.MessageId!)
+                    .ToListAsync(ct);
+
+                if (chain.Count > 0)
+                {
+                    inReplyTo = chain[^1];
+                    references = chain;
+                }
+
+                if (!subject.StartsWith("Re:", StringComparison.OrdinalIgnoreCase))
+                    subject = $"Re: {subject}";
+            }
+
             var wasEdited = template is not null &&
                             (!string.Equals(template.Subject.Trim(), subject, StringComparison.Ordinal) ||
                              !string.Equals(sanitizer.Clean(template.BodyHtml), body, StringComparison.Ordinal));
@@ -198,7 +289,9 @@ public static class SendEndpoints
                     carriesCopies ? bccList : [],
                     subject,
                     body,
-                    attachment));
+                    attachment,
+                    inReplyTo,
+                    references));
             }
 
             IReadOnlyList<SendOutcome> outcomes;
@@ -241,7 +334,8 @@ public static class SendEndpoints
                     outcome.Succeeded ? SendStatus.Sent : SendStatus.Failed,
                     outcome.Succeeded ? null : Truncate(outcome.Error ?? "Unknown error", 1000),
                     outcome.Email.Cc,
-                    outcome.Email.Bcc));
+                    outcome.Email.Bcc,
+                    outcome.MessageId));
             }
 
             if (outcomes.Any(o => o.Succeeded)) account.LastVerifiedUtc = DateTime.UtcNow;
@@ -264,12 +358,16 @@ public static class SendEndpoints
                 SendStatus status,
                 string? error,
                 IReadOnlyList<string>? cc = null,
-                IReadOnlyList<string>? bcc = null) => new()
+                IReadOnlyList<string>? bcc = null,
+                string? messageId = null) => new()
             {
                 UserId = me.User.Id,
                 EmailAccountId = account.Id,
                 ProfileId = profile.Id,
                 TemplateId = template?.Id,
+                // Null unless the send was tracked. Attribution is explicit, never inferred.
+                PositionId = position?.Id,
+                MessageId = messageId,
                 FromAddress = account.EmailAddress,
                 ProfileName = profile.Name,
                 TemplateName = template?.Name ?? "(no template)",

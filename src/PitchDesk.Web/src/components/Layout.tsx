@@ -1,7 +1,7 @@
 import { NavLink, Outlet } from 'react-router-dom'
 import { signOut } from '../auth/msal'
 import { Logo } from './Logo'
-import { IconHistory, IconMail, IconProfiles, IconSend, IconShield, IconTemplates } from './Icons'
+import { IconHistory, IconMail, IconPositions, IconProfiles, IconSend, IconShield, IconTemplates } from './Icons'
 import type { Me } from '../api/types'
 
 export function Layout({ me }: { me: Me }) {
@@ -24,6 +24,7 @@ export function Layout({ me }: { me: Me }) {
           <NavLink to="/app/compose"><IconSend /> EmailAssist</NavLink>
           <NavLink to="/app/templates"><IconTemplates /> Templates</NavLink>
           <NavLink to="/app/profiles"><IconProfiles /> Profiles</NavLink>
+          <NavLink to="/app/positions"><IconPositions /> Positions</NavLink>
           <NavLink to="/app/history"><IconHistory /> History</NavLink>
 
           <div className="nav-label" style={{ marginTop: '0.9rem' }}>Settings</div>

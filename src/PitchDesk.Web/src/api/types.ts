@@ -113,3 +113,29 @@ export interface AdminUser {
   createdUtc: string
   lastLoginUtc: string | null
 }
+
+export interface Position {
+  id: string
+  name: string
+  recruiterEmail: string
+  profileId: string | null
+  profileName: string | null
+  status: string
+  emailCount: number
+  firstContactedUtc: string | null
+  lastContactedUtc: string | null
+  createdUtc: string
+  closedUtc: string | null
+  closingNote: string | null
+}
+
+export interface PositionEmail {
+  id: string
+  sentUtc: string
+  subject: string
+  templateName: string
+  status: string
+  errorMessage: string | null
+  wasEdited: boolean
+  hadResume: boolean
+}
