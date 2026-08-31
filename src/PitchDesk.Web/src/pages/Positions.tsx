@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { daysSince, formatDateTime } from '../api/datetime'
@@ -6,14 +6,55 @@ import type { Position, PositionEmail } from '../api/types'
 import { Modal } from '../components/Modal'
 import { useToast } from '../components/Toast'
 
-function ageLabel(iso: string | null): { text: string; tone: string } {
-  const days = daysSince(iso)
-  if (days === null) return { text: 'never sent', tone: 'pill-danger' }
-  if (days === 0) return { text: 'today', tone: 'pill-success' }
-  if (days === 1) return { text: 'yesterday', tone: 'pill-success' }
-  if (days <= 6) return { text: `${days} days ago`, tone: 'pill-success' }
-  if (days <= 13) return { text: `${days} days ago`, tone: '' }
-  return { text: `${days} days ago`, tone: 'pill-warn' }
+/** A position with its derived staleness, so every column sorts off the same shape. */
+interface Row extends Position {
+  daysAgo: number | null
+}
+
+type SortKey = keyof Pick<
+  Row,
+  'name' | 'recruiterEmail' | 'profileName' | 'emailCount' | 'lastContactedUtc' | 'daysAgo' | 'status'
+>
+
+const COLUMNS: { key: SortKey; label: string; numeric?: boolean }[] = [
+  { key: 'name', label: 'Position' },
+  { key: 'recruiterEmail', label: 'Recruiter' },
+  { key: 'profileName', label: 'Profile' },
+  { key: 'emailCount', label: 'Emails', numeric: true },
+  { key: 'lastContactedUtc', label: 'Last contacted' },
+  { key: 'daysAgo', label: 'Days ago', numeric: true },
+  { key: 'status', label: 'Status' },
+]
+
+function ageTone(days: number | null): string {
+  if (days === null) return 'pill-danger'
+  if (days <= 6) return 'pill-success'
+  if (days <= 13) return ''
+  return 'pill-warn'
+}
+
+function ageText(days: number | null): string {
+  if (days === null) return 'never sent'
+  if (days === 0) return 'today'
+  if (days === 1) return '1 day'
+  return `${days} days`
+}
+
+/**
+ * Nulls are not "missing" here, they mean never contacted — which is the most urgent
+ * state, not the least. Sorting them to the stale end keeps the default view honest.
+ */
+function sortValue(row: Row, key: SortKey): string | number {
+  switch (key) {
+    case 'emailCount':
+      return row.emailCount
+    case 'daysAgo':
+      return row.daysAgo ?? Number.POSITIVE_INFINITY
+    case 'lastContactedUtc':
+      return row.lastContactedUtc ? new Date(row.lastContactedUtc).getTime() : 0
+    default:
+      return (row[key] ?? '').toString().toLowerCase()
+  }
 }
 
 export function Positions() {
@@ -21,6 +62,10 @@ export function Positions() {
   const navigate = useNavigate()
 
   const [status, setStatus] = useState('Open')
+  const [search, setSearch] = useState('')
+  const [sortKey, setSortKey] = useState<SortKey>('daysAgo')
+  const [sortDesc, setSortDesc] = useState(true)
+
   const [positions, setPositions] = useState<Position[] | null>(null)
   const [expanded, setExpanded] = useState<string | null>(null)
   const [emails, setEmails] = useState<Record<string, PositionEmail[]>>({})
@@ -45,7 +90,37 @@ export function Positions() {
     void load()
   }, [load])
 
-  async function toggle(position: Position) {
+  const rows = useMemo<Row[]>(() => {
+    const withAge: Row[] = (positions ?? []).map((p) => ({ ...p, daysAgo: daysSince(p.lastContactedUtc) }))
+
+    const term = search.trim().toLowerCase()
+    const filtered = term
+      ? withAge.filter((row) =>
+          [row.name, row.recruiterEmail, row.profileName, row.status, row.closingNote, ageText(row.daysAgo)]
+            .some((field) => (field ?? '').toString().toLowerCase().includes(term)),
+        )
+      : withAge
+
+    return [...filtered].sort((a, b) => {
+      const left = sortValue(a, sortKey)
+      const right = sortValue(b, sortKey)
+      if (left === right) return a.name.localeCompare(b.name)
+      const result = left < right ? -1 : 1
+      return sortDesc ? -result : result
+    })
+  }, [positions, search, sortKey, sortDesc])
+
+  function toggleSort(key: SortKey) {
+    if (key === sortKey) {
+      setSortDesc(!sortDesc)
+      return
+    }
+    setSortKey(key)
+    // Numbers and dates are most useful biggest-first; names read better A-Z.
+    setSortDesc(key === 'daysAgo' || key === 'emailCount' || key === 'lastContactedUtc')
+  }
+
+  async function toggleEmails(position: Position) {
     if (expanded === position.id) {
       setExpanded(null)
       return
@@ -99,135 +174,163 @@ export function Positions() {
     }
   }
 
-  // Warn when closing early: the first email is the clock that matters, not the last.
+  // The first email is the clock that matters when closing, not the last.
   const daysSinceFirst = closing ? daysSince(closing.firstContactedUtc) : null
   const closingEarly = daysSinceFirst !== null && daysSinceFirst < 30
 
   return (
     <>
-      <div className="page-head row-between">
-        <div>
-          <h1>Positions</h1>
-          <p>Roles you are tracking, stalest first. Times are stored in UTC and shown in your timezone.</p>
-        </div>
-        <select value={status} onChange={(e) => setStatus(e.target.value)} style={{ maxWidth: 160 }}>
+      <div className="page-head">
+        <h1>Positions</h1>
+        <p>
+          Roles you are tracking. Click any column to sort — times are stored in UTC and shown in
+          your timezone.
+        </p>
+      </div>
+
+      <div className="row" style={{ marginBottom: '1rem', flexWrap: 'wrap' }}>
+        <input
+          type="search"
+          placeholder="Search position, recruiter, profile…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          style={{ maxWidth: 340 }}
+        />
+        <select value={status} onChange={(e) => setStatus(e.target.value)} style={{ maxWidth: 150 }}>
           <option value="Open">Open</option>
           <option value="Closed">Closed</option>
           <option value="All">All</option>
         </select>
+        {positions && (
+          <span className="small muted">
+            {rows.length} of {positions.length}
+          </span>
+        )}
       </div>
 
       {positions === null ? (
         <div className="row"><div className="spinner" /> <span className="muted">Loading…</span></div>
-      ) : positions.length === 0 ? (
+      ) : rows.length === 0 ? (
         <div className="empty">
-          <h3>Nothing tracked yet</h3>
+          <h3>{positions.length === 0 ? 'Nothing tracked yet' : 'No matches'}</h3>
           <p>
-            Tick <strong>Track this position</strong> on the EmailAssist screen when you send, and the
-            conversation shows up here.
+            {positions.length === 0
+              ? 'Tick "Track this position" on the EmailAssist screen when you send, and the conversation shows up here.'
+              : 'No position matches that search.'}
           </p>
         </div>
       ) : (
-        <div className="stack">
-          {positions.map((position) => {
-            const age = ageLabel(position.lastContactedUtc)
-            const isOpen = expanded === position.id
-            const list = emails[position.id]
+        <div className="card table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                {COLUMNS.map((column) => (
+                  <th
+                    key={column.key}
+                    className="sortable"
+                    style={column.numeric ? { textAlign: 'right' } : undefined}
+                    onClick={() => toggleSort(column.key)}
+                    title={`Sort by ${column.label}`}
+                  >
+                    {column.label}
+                    <span className="sort-arrow">
+                      {sortKey === column.key ? (sortDesc ? '▼' : '▲') : ''}
+                    </span>
+                  </th>
+                ))}
+                <th />
+              </tr>
+            </thead>
 
-            return (
-              <div key={position.id} className="card card-pad">
-                <div className="row-between">
-                  <div>
-                    <div className="row" style={{ gap: '0.5rem' }}>
-                      <h3>{position.name}</h3>
-                      {position.status === 'Closed'
-                        ? <span className="pill">Closed</span>
-                        : <span className={`pill ${age.tone}`}>{age.text}</span>}
-                    </div>
-                    <div className="small muted" style={{ marginTop: '0.3rem' }}>
-                      <span className="mono">{position.recruiterEmail}</span>
-                      {position.profileName && <> · {position.profileName}</>}
-                      {' · '}
-                      {position.emailCount} email{position.emailCount === 1 ? '' : 's'}
-                      {' · last '}
-                      {formatDateTime(position.lastContactedUtc)}
-                    </div>
-                    {position.closingNote && (
-                      <div className="small muted" style={{ marginTop: '0.3rem' }}>
-                        Closed: {position.closingNote}
+            <tbody>
+              {rows.map((row) => (
+                <Fragment key={row.id}>
+                  <tr>
+                    <td><strong>{row.name}</strong></td>
+                    <td className="mono small">{row.recruiterEmail}</td>
+                    <td className="small muted">{row.profileName ?? '—'}</td>
+                    <td style={{ textAlign: 'right' }}>{row.emailCount}</td>
+                    <td className="small muted nowrap">{formatDateTime(row.lastContactedUtc)}</td>
+                    <td style={{ textAlign: 'right' }} className="nowrap">
+                      <span className={`pill ${ageTone(row.daysAgo)}`}>{ageText(row.daysAgo)}</span>
+                    </td>
+                    <td>
+                      {row.status === 'Closed'
+                        ? <span className="pill" title={row.closingNote ?? undefined}>Closed</span>
+                        : <span className="pill pill-accent">Open</span>}
+                    </td>
+                    <td>
+                      <div className="row" style={{ gap: '0.3rem', justifyContent: 'flex-end' }}>
+                        <button className="btn btn-sm btn-ghost" onClick={() => void toggleEmails(row)}>
+                          {expanded === row.id ? 'Hide' : 'Emails'}
+                        </button>
+                        {row.status === 'Open' && (
+                          <>
+                            <button
+                              className="btn btn-sm btn-primary"
+                              onClick={() => navigate(`/app/compose?position=${row.id}`)}
+                            >
+                              Follow up
+                            </button>
+                            <button
+                              className="btn btn-sm btn-ghost"
+                              onClick={() => { setRenaming(row); setNewName(row.name) }}
+                            >
+                              Rename
+                            </button>
+                            <button
+                              className="btn btn-sm btn-danger"
+                              onClick={() => { setClosing(row); setClosingNote('') }}
+                            >
+                              Close
+                            </button>
+                          </>
+                        )}
                       </div>
-                    )}
-                  </div>
+                    </td>
+                  </tr>
 
-                  <div className="row">
-                    <button className="btn btn-sm btn-ghost" onClick={() => void toggle(position)}>
-                      {isOpen ? 'Hide emails' : 'Emails'}
-                    </button>
-                    {position.status === 'Open' && (
-                      <>
-                        <button
-                          className="btn btn-sm btn-primary"
-                          onClick={() => navigate(`/app/compose?position=${position.id}`)}
-                        >
-                          Follow up
-                        </button>
-                        <button
-                          className="btn btn-sm btn-ghost"
-                          onClick={() => { setRenaming(position); setNewName(position.name) }}
-                        >
-                          Rename
-                        </button>
-                        <button
-                          className="btn btn-sm btn-danger"
-                          onClick={() => { setClosing(position); setClosingNote('') }}
-                        >
-                          Close
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {isOpen && (
-                  <div style={{ marginTop: '0.9rem' }}>
-                    {!list ? (
-                      <div className="row"><div className="spinner" /></div>
-                    ) : list.length === 0 ? (
-                      <div className="muted small">No emails recorded.</div>
-                    ) : (
-                      <div className="table-wrap">
-                        <table className="table">
-                          <thead>
-                            <tr><th>Sent</th><th>Subject</th><th>Template</th><th>Status</th></tr>
-                          </thead>
-                          <tbody>
-                            {list.map((email) => (
-                              <tr key={email.id}>
-                                <td className="small muted nowrap">{formatDateTime(email.sentUtc)}</td>
-                                <td>
-                                  {email.subject}
-                                  <div className="row small" style={{ gap: '0.3rem', marginTop: '0.25rem' }}>
-                                    {email.wasEdited && <span className="pill pill-warn">Edited</span>}
-                                    {email.hadResume && <span className="pill">Resume</span>}
-                                  </div>
-                                </td>
-                                <td className="small muted">{email.templateName}</td>
-                                <td>
-                                  {email.status === 'Sent'
-                                    ? <span className="pill pill-success">Sent</span>
-                                    : <span className="pill pill-danger" title={email.errorMessage ?? undefined}>Failed</span>}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )
-          })}
+                  {expanded === row.id && (
+                    <tr>
+                      <td colSpan={COLUMNS.length + 1} style={{ background: 'var(--surface-2)' }}>
+                        {!emails[row.id] ? (
+                          <div className="row"><div className="spinner" /></div>
+                        ) : emails[row.id].length === 0 ? (
+                          <div className="muted small">No emails recorded.</div>
+                        ) : (
+                          <table className="table" style={{ margin: 0 }}>
+                            <thead>
+                              <tr><th>Sent</th><th>Subject</th><th>Template</th><th>Status</th></tr>
+                            </thead>
+                            <tbody>
+                              {emails[row.id].map((email) => (
+                                <tr key={email.id}>
+                                  <td className="small muted nowrap">{formatDateTime(email.sentUtc)}</td>
+                                  <td>
+                                    {email.subject}
+                                    <div className="row small" style={{ gap: '0.3rem', marginTop: '0.25rem' }}>
+                                      {email.wasEdited && <span className="pill pill-warn">Edited</span>}
+                                      {email.hadResume && <span className="pill">Resume</span>}
+                                    </div>
+                                  </td>
+                                  <td className="small muted">{email.templateName}</td>
+                                  <td>
+                                    {email.status === 'Sent'
+                                      ? <span className="pill pill-success">Sent</span>
+                                      : <span className="pill pill-danger" title={email.errorMessage ?? undefined}>Failed</span>}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        )}
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
 
@@ -246,9 +349,12 @@ export function Positions() {
         >
           {closingEarly && (
             <div className="notice notice-warn" style={{ marginBottom: '0.9rem' }}>
-              <strong>It has only been {daysSinceFirst} day{daysSinceFirst === 1 ? '' : 's'} since your
-              first email.</strong> Recruiters often take weeks. Consider following up before closing —
-              most replies come after the second or third contact.
+              <strong>
+                It has only been {daysSinceFirst} day{daysSinceFirst === 1 ? '' : 's'} since your
+                first email.
+              </strong>{' '}
+              Recruiters often take weeks. Consider following up before closing — most replies come
+              after the second or third contact.
             </div>
           )}
 
@@ -263,7 +369,7 @@ export function Positions() {
               placeholder="Filled, no response, not a fit…"
               autoFocus
             />
-            <div className="hint">Kept with the position so you can see later how it ended.</div>
+            <div className="hint">Kept with the position, and searchable, so you can see later how it ended.</div>
           </div>
         </Modal>
       )}
@@ -292,7 +398,8 @@ export function Positions() {
               autoFocus
             />
             <div className="hint">
-              The recruiter address stays as it is — changing it would orphan the emails already recorded here.
+              The recruiter address stays as it is — changing it would orphan the emails already
+              recorded here.
             </div>
           </div>
         </Modal>

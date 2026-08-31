@@ -194,6 +194,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .btn:focus-vi
 .table td { padding: 0.7rem 0.8rem; border-bottom: 1px solid var(--border); vertical-align: top; }
 .table tr:last-child td { border-bottom: none; }
 .table-wrap { overflow-x: auto; }
+
+.table th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+.table th.sortable:hover { color: var(--text); }
+.sort-arrow { display: inline-block; width: 0.9em; font-size: 0.72em; color: var(--accent); }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; }
 .truncate { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
