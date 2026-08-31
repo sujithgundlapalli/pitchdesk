@@ -12,7 +12,8 @@ public static class HistoryEndpoints
         var group = app.MapGroup("/api/history").RequireAuthorization();
 
         group.MapGet("", async (
-            Guid? profileId, string? search, int? pageParam, int? pageSizeParam,
+            Guid? profileId, string? search, DateTimeOffset? from, DateTimeOffset? to,
+            int? pageParam, int? pageSizeParam,
             ICurrentUserAccessor accessor, HttpContext http, AppDbContext db, CancellationToken ct) =>
         {
             var me = await accessor.GetAsync(http.User, ct);
@@ -24,6 +25,13 @@ public static class HistoryEndpoints
             var query = db.SentEmails.Where(s => s.UserId == me.User.Id);
 
             if (profileId is { } pid) query = query.Where(s => s.ProfileId == pid);
+
+            // Absolute instants, not dates. The client turns the day the user picked in the
+            // calendar into the start and end of that day *in their own timezone* before
+            // sending it, so "30 Aug" means their 30 Aug rather than UTC's. The upper bound
+            // is exclusive for the same reason - it is midnight at the start of the next day.
+            if (from is { } fromUtc) query = query.Where(s => s.SentUtc >= fromUtc);
+            if (to is { } toUtc) query = query.Where(s => s.SentUtc < toUtc);
 
             if (!string.IsNullOrWhiteSpace(search))
             {

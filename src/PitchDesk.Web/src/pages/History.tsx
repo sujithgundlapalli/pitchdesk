@@ -4,11 +4,41 @@ import { formatDateTime } from '../api/datetime'
 import type { HistoryPage, Profile } from '../api/types'
 import { useToast } from '../components/Toast'
 
+/** Hours back from now, for the shortcut chips. */
+const QUICK_RANGES = [
+  { label: '24h', hours: 24 },
+  { label: '2 days', hours: 48 },
+  { label: '3 days', hours: 72 },
+  { label: '7 days', hours: 24 * 7 },
+  { label: '30 days', hours: 24 * 30 },
+]
+
+/**
+ * A calendar gives a date with no time, but the filter needs an instant. Both bounds are
+ * resolved in the *viewer's* timezone, so "30 Aug" means their 30 Aug, not UTC's — those
+ * differ by up to a day at the edges. `new Date(y, m, d)` is local by construction.
+ */
+function startOfLocalDay(value: string): string | null {
+  const [year, month, day] = value.split('-').map(Number)
+  if (!year || !month || !day) return null
+  return new Date(year, month - 1, day, 0, 0, 0, 0).toISOString()
+}
+
+/** Exclusive upper bound: midnight at the start of the following day. */
+function endOfLocalDay(value: string): string | null {
+  const [year, month, day] = value.split('-').map(Number)
+  if (!year || !month || !day) return null
+  return new Date(year, month - 1, day + 1, 0, 0, 0, 0).toISOString()
+}
+
 export function History() {
   const toast = useToast()
   const [page, setPage] = useState(1)
   const [profileId, setProfileId] = useState('')
   const [search, setSearch] = useState('')
+  const [quickHours, setQuickHours] = useState<number | null>(null)
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
   const [data, setData] = useState<HistoryPage | null>(null)
   const [profiles, setProfiles] = useState<Profile[]>([])
 
@@ -27,13 +57,22 @@ export function History() {
     if (profileId) params.set('profileId', profileId)
     if (search.trim()) params.set('search', search.trim())
 
+    if (quickHours !== null) {
+      params.set('from', new Date(Date.now() - quickHours * 3_600_000).toISOString())
+    } else {
+      const from = fromDate ? startOfLocalDay(fromDate) : null
+      const to = toDate ? endOfLocalDay(toDate) : null
+      if (from) params.set('from', from)
+      if (to) params.set('to', to)
+    }
+
     try {
       setData(await api<HistoryPage>(`/api/history?${params.toString()}`))
     } catch (problem) {
       toast.error(problem instanceof Error ? problem.message : 'Could not load your history.')
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, profileId, search])
+  }, [page, profileId, search, quickHours, fromDate, toDate])
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 300)
@@ -42,7 +81,7 @@ export function History() {
 
   useEffect(() => {
     setPage(1)
-  }, [profileId, search])
+  }, [profileId, search, quickHours, fromDate, toDate])
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1
 
@@ -67,6 +106,52 @@ export function History() {
             <option key={profile.id} value={profile.id}>{profile.name}</option>
           ))}
         </select>
+      </div>
+
+      <div className="filter-bar">
+        <div className="row" style={{ gap: '0.3rem', flexWrap: 'wrap' }}>
+          <span className="small muted" style={{ marginRight: '0.2rem' }}>Last</span>
+          {QUICK_RANGES.map((range) => (
+            <button
+              key={range.label}
+              className={`btn btn-sm ${quickHours === range.hours ? 'btn-primary' : ''}`}
+              onClick={() => {
+                // The two controls answer the same question, so one always wins outright.
+                setQuickHours(quickHours === range.hours ? null : range.hours)
+                setFromDate('')
+                setToDate('')
+              }}
+            >
+              {range.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="row" style={{ gap: '0.4rem', flexWrap: 'wrap' }}>
+          <span className="small muted">From</span>
+          <input
+            type="date"
+            value={fromDate}
+            max={toDate || undefined}
+            onChange={(e) => { setFromDate(e.target.value); setQuickHours(null) }}
+          />
+          <span className="small muted">to</span>
+          <input
+            type="date"
+            value={toDate}
+            min={fromDate || undefined}
+            onChange={(e) => { setToDate(e.target.value); setQuickHours(null) }}
+          />
+        </div>
+
+        {(quickHours !== null || fromDate || toDate) && (
+          <button
+            className="btn btn-sm btn-ghost"
+            onClick={() => { setQuickHours(null); setFromDate(''); setToDate('') }}
+          >
+            Clear dates
+          </button>
+        )}
       </div>
 
       {data === null ? (
