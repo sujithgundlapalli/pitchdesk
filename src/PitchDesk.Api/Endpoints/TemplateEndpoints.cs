@@ -104,7 +104,7 @@ public static class TemplateEndpoints
             template.Name = name;
             template.Subject = request.Subject.Trim();
             template.BodyHtml = sanitizer.Clean(request.BodyHtml);
-            template.UpdatedUtc = DateTime.UtcNow;
+            template.UpdatedUtc = DateTimeOffset.UtcNow;
 
             if (request.IsDefault && !template.IsDefault)
             {

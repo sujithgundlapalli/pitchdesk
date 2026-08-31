@@ -10,8 +10,8 @@ public class AppUser
     public string Email { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
-    public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
-    public DateTime? LastLoginUtc { get; set; }
+    public DateTimeOffset CreatedUtc { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset? LastLoginUtc { get; set; }
 
     public List<EmailAccount> EmailAccounts { get; set; } = [];
     public List<Profile> Profiles { get; set; } = [];
@@ -36,8 +36,10 @@ public class EmailAccount
     public byte[] PasswordCipher { get; set; } = [];
 
     public bool IsDefault { get; set; }
-    public DateTime? LastVerifiedUtc { get; set; }
-    public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+    public DateTimeOffset? LastVerifiedUtc { get; set; }
+
+    /// <summary>Not surfaced by the API. Kept for forensics.</summary>
+    public DateTimeOffset CreatedUtc { get; set; } = DateTimeOffset.UtcNow;
 }
 
 /// <summary>A role you apply for, e.g. "Senior .NET Engineer". Owns one resume and many templates.</summary>
@@ -52,7 +54,8 @@ public class Profile
     /// <summary>At most one per user. Preselected on the compose screen.</summary>
     public bool IsDefault { get; set; }
 
-    public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+    /// <summary>Not surfaced by the API. Kept for forensics.</summary>
+    public DateTimeOffset CreatedUtc { get; set; } = DateTimeOffset.UtcNow;
 
     public ProfileResume? Resume { get; set; }
     public List<Template> Templates { get; set; } = [];
@@ -67,7 +70,7 @@ public class ProfileResume
     public string FileName { get; set; } = string.Empty;
     public string ContentType { get; set; } = string.Empty;
     public int SizeBytes { get; set; }
-    public DateTime UpdatedUtc { get; set; } = DateTime.UtcNow;
+    public DateTimeOffset UpdatedUtc { get; set; } = DateTimeOffset.UtcNow;
     public byte[] Content { get; set; } = [];
 }
 
@@ -81,8 +84,11 @@ public class Template
     public string Subject { get; set; } = string.Empty;
     public string BodyHtml { get; set; } = string.Empty;
     public bool IsDefault { get; set; }
-    public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
-    public DateTime UpdatedUtc { get; set; } = DateTime.UtcNow;
+
+    /// <summary>Not surfaced by the API. Kept for forensics.</summary>
+    public DateTimeOffset CreatedUtc { get; set; } = DateTimeOffset.UtcNow;
+
+    public DateTimeOffset UpdatedUtc { get; set; } = DateTimeOffset.UtcNow;
 }
 
 public enum PositionStatus : byte
@@ -110,9 +116,9 @@ public class Position
     public Profile? Profile { get; set; }
 
     public PositionStatus Status { get; set; } = PositionStatus.Open;
-    public DateTime? ClosedUtc { get; set; }
+    public DateTimeOffset? ClosedUtc { get; set; }
     public string? ClosingNote { get; set; }
-    public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+    public DateTimeOffset CreatedUtc { get; set; } = DateTimeOffset.UtcNow;
 }
 
 public enum SendStatus : byte
@@ -130,6 +136,12 @@ public class SentEmail
 
     public Guid EmailAccountId { get; set; }
     public Guid? ProfileId { get; set; }
+
+    /// <summary>
+    /// Which template row produced this, as opposed to the TemplateName snapshot beside it.
+    /// The name cannot distinguish two templates that shared one, nor tell you a template was
+    /// renamed afterwards. Not surfaced by the API; kept so history stays reconstructable.
+    /// </summary>
     public Guid? TemplateId { get; set; }
 
     /// <summary>Set only when the send was tracked against a position.</summary>
@@ -154,7 +166,7 @@ public class SentEmail
 
     public SendStatus Status { get; set; }
     public string? ErrorMessage { get; set; }
-    public DateTime SentUtc { get; set; } = DateTime.UtcNow;
+    public DateTimeOffset SentUtc { get; set; } = DateTimeOffset.UtcNow;
 }
 
 public enum AccessRequestStatus : byte
@@ -170,7 +182,7 @@ public class AccessRequest
     public string Email { get; set; } = string.Empty;
     public string? Note { get; set; }
     public AccessRequestStatus Status { get; set; } = AccessRequestStatus.Pending;
-    public DateTime RequestedUtc { get; set; } = DateTime.UtcNow;
-    public DateTime? HandledUtc { get; set; }
+    public DateTimeOffset RequestedUtc { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset? HandledUtc { get; set; }
     public string? HandledBy { get; set; }
 }

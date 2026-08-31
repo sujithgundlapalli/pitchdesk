@@ -12,8 +12,7 @@ public record ProfileResponse(
     bool HasResume,
     string? ResumeFileName,
     int? ResumeSizeBytes,
-    DateTime? ResumeUpdatedUtc,
-    DateTime CreatedUtc);
+    DateTimeOffset? ResumeUpdatedUtc);
 
 public record ProfileRequest(string Name);
 
@@ -26,7 +25,7 @@ public record TemplateResponse(
     string Subject,
     string BodyHtml,
     bool IsDefault,
-    DateTime UpdatedUtc);
+    DateTimeOffset UpdatedUtc);
 
 public record TemplateRequest(string Name, string Subject, string BodyHtml, bool IsDefault);
 
@@ -40,7 +39,7 @@ public record EmailAccountResponse(
     bool UseStartTls,
     string SmtpUsername,
     bool IsDefault,
-    DateTime? LastVerifiedUtc);
+    DateTimeOffset? LastVerifiedUtc);
 
 public record EmailAccountRequest(
     string EmailAddress,
@@ -82,7 +81,7 @@ public record SendPreflightResponse(
     int DailyCap,
     bool OverCap);
 
-public record DuplicateHit(string Address, DateTime LastSentUtc, string ProfileName);
+public record DuplicateHit(string Address, DateTimeOffset LastSentUtc, string ProfileName);
 
 public record SendFailure(string Address, string Error);
 
@@ -95,7 +94,7 @@ public record SendResponse(
 // ---------- history ----------
 public record HistoryItem(
     Guid Id,
-    DateTime SentUtc,
+    DateTimeOffset SentUtc,
     string FromAddress,
     string ProfileName,
     string TemplateName,
@@ -119,8 +118,8 @@ public record AccessRequestResponse(
     string Email,
     string? Note,
     string Status,
-    DateTime RequestedUtc,
-    DateTime? HandledUtc,
+    DateTimeOffset RequestedUtc,
+    DateTimeOffset? HandledUtc,
     string? HandledBy);
 
 public record AccessRequestDecision(string Status);
@@ -134,8 +133,8 @@ public record AdminUserResponse(
     bool IsAdmin,
     int ProfileCount,
     int SentCount,
-    DateTime CreatedUtc,
-    DateTime? LastLoginUtc);
+    DateTimeOffset CreatedUtc,
+    DateTimeOffset? LastLoginUtc);
 
 public record AdminUserUpdate(bool IsActive);
 
@@ -148,15 +147,15 @@ public record PositionResponse(
     string? ProfileName,
     string Status,
     int EmailCount,
-    DateTime? FirstContactedUtc,
-    DateTime? LastContactedUtc,
-    DateTime CreatedUtc,
-    DateTime? ClosedUtc,
+    DateTimeOffset? FirstContactedUtc,
+    DateTimeOffset? LastContactedUtc,
+    DateTimeOffset CreatedUtc,
+    DateTimeOffset? ClosedUtc,
     string? ClosingNote);
 
 public record PositionEmail(
     Guid Id,
-    DateTime SentUtc,
+    DateTimeOffset SentUtc,
     string Subject,
     string TemplateName,
     string Status,

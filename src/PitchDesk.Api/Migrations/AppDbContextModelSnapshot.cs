@@ -37,15 +37,15 @@ namespace PitchDesk.Api.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
-                    b.Property<DateTime?>("HandledUtc")
-                        .HasColumnType("datetime2");
+                    b.Property<DateTimeOffset?>("HandledUtc")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<string>("Note")
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
-                    b.Property<DateTime>("RequestedUtc")
-                        .HasColumnType("datetime2");
+                    b.Property<DateTimeOffset>("RequestedUtc")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<byte>("Status")
                         .HasColumnType("tinyint");
@@ -65,8 +65,8 @@ namespace PitchDesk.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<DateTime>("CreatedUtc")
-                        .HasColumnType("datetime2");
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<string>("DisplayName")
                         .IsRequired()
@@ -86,8 +86,8 @@ namespace PitchDesk.Api.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
-                    b.Property<DateTime?>("LastLoginUtc")
-                        .HasColumnType("datetime2");
+                    b.Property<DateTimeOffset?>("LastLoginUtc")
+                        .HasColumnType("datetimeoffset");
 
                     b.HasKey("Id");
 
@@ -106,8 +106,8 @@ namespace PitchDesk.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<DateTime>("CreatedUtc")
-                        .HasColumnType("datetime2");
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<string>("DisplayName")
                         .IsRequired()
@@ -122,8 +122,8 @@ namespace PitchDesk.Api.Migrations
                     b.Property<bool>("IsDefault")
                         .HasColumnType("bit");
 
-                    b.Property<DateTime?>("LastVerifiedUtc")
-                        .HasColumnType("datetime2");
+                    b.Property<DateTimeOffset?>("LastVerifiedUtc")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<byte[]>("PasswordCipher")
                         .IsRequired()
@@ -162,15 +162,15 @@ namespace PitchDesk.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<DateTime?>("ClosedUtc")
-                        .HasColumnType("datetime2");
+                    b.Property<DateTimeOffset?>("ClosedUtc")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<string>("ClosingNote")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
-                    b.Property<DateTime>("CreatedUtc")
-                        .HasColumnType("datetime2");
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -208,8 +208,8 @@ namespace PitchDesk.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<DateTime>("CreatedUtc")
-                        .HasColumnType("datetime2");
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<bool>("IsDefault")
                         .HasColumnType("bit");
@@ -252,8 +252,8 @@ namespace PitchDesk.Api.Migrations
                     b.Property<int>("SizeBytes")
                         .HasColumnType("int");
 
-                    b.Property<DateTime>("UpdatedUtc")
-                        .HasColumnType("datetime2");
+                    b.Property<DateTimeOffset>("UpdatedUtc")
+                        .HasColumnType("datetimeoffset");
 
                     b.HasKey("ProfileId");
 
@@ -305,8 +305,8 @@ namespace PitchDesk.Api.Migrations
                     b.Property<int>("RecipientCount")
                         .HasColumnType("int");
 
-                    b.Property<DateTime>("SentUtc")
-                        .HasColumnType("datetime2");
+                    b.Property<DateTimeOffset>("SentUtc")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<byte>("Status")
                         .HasColumnType("tinyint");
@@ -355,8 +355,8 @@ namespace PitchDesk.Api.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<DateTime>("CreatedUtc")
-                        .HasColumnType("datetime2");
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<bool>("IsDefault")
                         .HasColumnType("bit");
@@ -374,8 +374,8 @@ namespace PitchDesk.Api.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
 
-                    b.Property<DateTime>("UpdatedUtc")
-                        .HasColumnType("datetime2");
+                    b.Property<DateTimeOffset>("UpdatedUtc")
+                        .HasColumnType("datetimeoffset");
 
                     b.HasKey("Id");
 

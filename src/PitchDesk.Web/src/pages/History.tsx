@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api/client'
+import { formatDateTime } from '../api/datetime'
 import type { HistoryPage, Profile } from '../api/types'
 import { useToast } from '../components/Toast'
 
@@ -92,10 +93,7 @@ export function History() {
                 {data.items.map((item) => (
                   <tr key={item.id}>
                     <td className="nowrap small muted">
-                      {new Date(item.sentUtc).toLocaleString(undefined, {
-                        dateStyle: 'medium',
-                        timeStyle: 'short',
-                      })}
+                      {formatDateTime(item.sentUtc)}
                       <div className="small">from {item.fromAddress}</div>
                     </td>
                     <td className="small">

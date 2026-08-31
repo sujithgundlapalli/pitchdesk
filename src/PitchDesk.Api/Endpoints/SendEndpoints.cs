@@ -34,7 +34,7 @@ public static class SendEndpoints
             var invalid = to.Invalid.Concat(cc.Invalid).Concat(bcc.Invalid)
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
-            var since = DateTime.UtcNow.AddDays(-options.DuplicateLookbackDays);
+            var since = DateTimeOffset.UtcNow.AddDays(-options.DuplicateLookbackDays);
 
             // Recipient lists are stored as one string, so pull the recent window back
             // and match in memory. At a few hundred rows this is cheaper than anything clever.
@@ -57,7 +57,7 @@ public static class SendEndpoints
                     duplicates.Add(new DuplicateHit(address, hit.SentUtc, hit.ProfileName));
             }
 
-            var dayAgo = DateTime.UtcNow.AddHours(-24);
+            var dayAgo = DateTimeOffset.UtcNow.AddHours(-24);
             var sentToday = await db.SentEmails
                 .Where(s => s.EmailAccountId == request.EmailAccountId
                             && s.UserId == me.User.Id
@@ -188,7 +188,7 @@ public static class SendEndpoints
                 }
             }
 
-            var dayAgo = DateTime.UtcNow.AddHours(-24);
+            var dayAgo = DateTimeOffset.UtcNow.AddHours(-24);
             var sentToday = await db.SentEmails
                 .Where(s => s.EmailAccountId == account.Id && s.SentUtc >= dayAgo && s.Status == SendStatus.Sent)
                 .SumAsync(s => (int?)s.RecipientCount, ct) ?? 0;
@@ -211,7 +211,7 @@ public static class SendEndpoints
             // pure noise and would force a double-click on every send.
             if (!request.ConfirmedDuplicates && !isFollowUp)
             {
-                var since = DateTime.UtcNow.AddDays(-options.DuplicateLookbackDays);
+                var since = DateTimeOffset.UtcNow.AddDays(-options.DuplicateLookbackDays);
                 var everyone = to.Valid.Concat(ccList).Concat(bccList).ToList();
 
                 var recent = await db.SentEmails
@@ -338,7 +338,7 @@ public static class SendEndpoints
                     outcome.MessageId));
             }
 
-            if (outcomes.Any(o => o.Succeeded)) account.LastVerifiedUtc = DateTime.UtcNow;
+            if (outcomes.Any(o => o.Succeeded)) account.LastVerifiedUtc = DateTimeOffset.UtcNow;
 
             await db.SaveChangesAsync(ct);
 

@@ -68,14 +68,14 @@ public static class AdminEndpoints
                     Email = email,
                     Note = note,
                     Status = AccessRequestStatus.Approved,
-                    HandledUtc = DateTime.UtcNow,
+                    HandledUtc = DateTimeOffset.UtcNow,
                     HandledBy = me.User.Email
                 });
             }
             else
             {
                 existing.Status = AccessRequestStatus.Approved;
-                existing.HandledUtc = DateTime.UtcNow;
+                existing.HandledUtc = DateTimeOffset.UtcNow;
                 existing.HandledBy = me.User.Email;
             }
 
@@ -98,7 +98,7 @@ public static class AdminEndpoints
             if (request is null) return Results.NotFound();
 
             request.Status = status;
-            request.HandledUtc = status == AccessRequestStatus.Pending ? null : DateTime.UtcNow;
+            request.HandledUtc = status == AccessRequestStatus.Pending ? null : DateTimeOffset.UtcNow;
             request.HandledBy = status == AccessRequestStatus.Pending ? null : me.User.Email;
 
             await db.SaveChangesAsync(ct);

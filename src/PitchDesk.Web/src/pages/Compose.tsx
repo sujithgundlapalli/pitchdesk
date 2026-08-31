@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, ApiError } from '../api/client'
+import { formatDate } from '../api/datetime'
 import type { EmailAccount, Position, Profile, SendPreflight, SendResult, Template } from '../api/types'
 import { RichTextEditor } from '../components/RichTextEditor'
 import { useToast } from '../components/Toast'
@@ -382,7 +383,7 @@ export function Compose() {
                 <strong>Already contacted:</strong>{' '}
                 {preflight.duplicates.map((duplicate) => (
                   <span key={duplicate.address}>
-                    {duplicate.address} ({new Date(duplicate.lastSentUtc).toLocaleDateString()}, {duplicate.profileName}){' '}
+                    {duplicate.address} ({formatDate(duplicate.lastSentUtc)}, {duplicate.profileName}){' '}
                   </span>
                 ))}
                 {duplicatesAcknowledged && <em> — acknowledged, sending anyway.</em>}

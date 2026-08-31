@@ -77,7 +77,7 @@ public sealed class CurrentUserAccessor(
                 EntraObjectId = objectId,
                 Email = email ?? $"{objectId}@unknown.local",
                 DisplayName = displayName,
-                LastLoginUtc = DateTime.UtcNow
+                LastLoginUtc = DateTimeOffset.UtcNow
             };
             db.Users.Add(user);
             await db.SaveChangesAsync(ct);
@@ -101,9 +101,9 @@ public sealed class CurrentUserAccessor(
             }
 
             // Only touch LastLoginUtc once an hour so a busy session isn't one write per request.
-            if (user.LastLoginUtc is null || user.LastLoginUtc < DateTime.UtcNow.AddHours(-1))
+            if (user.LastLoginUtc is null || user.LastLoginUtc < DateTimeOffset.UtcNow.AddHours(-1))
             {
-                user.LastLoginUtc = DateTime.UtcNow;
+                user.LastLoginUtc = DateTimeOffset.UtcNow;
                 changed = true;
             }
 

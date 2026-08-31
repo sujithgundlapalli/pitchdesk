@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, ApiError, downloadFile, uploadFile } from '../api/client'
+import { formatDate } from '../api/datetime'
 import type { Profile } from '../api/types'
 import { Modal } from '../components/Modal'
 import { useToast } from '../components/Toast'
@@ -154,7 +155,7 @@ export function Profiles() {
                 {profile.hasResume && (
                   <div className="small muted" style={{ marginTop: '0.35rem' }}>
                     {profile.resumeFileName} · {formatSize(profile.resumeSizeBytes)} · updated{' '}
-                    {new Date(profile.resumeUpdatedUtc!).toLocaleDateString()}
+                    {formatDate(profile.resumeUpdatedUtc)}
                   </div>
                 )}
               </div>

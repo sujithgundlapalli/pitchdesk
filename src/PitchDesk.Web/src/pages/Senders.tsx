@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../api/client'
+import { formatDateTime } from '../api/datetime'
 import type { EmailAccount } from '../api/types'
 import { Modal } from '../components/Modal'
 import { useToast } from '../components/Toast'
@@ -162,7 +163,7 @@ export function Senders() {
                 </div>
                 <div className="small muted" style={{ marginTop: '0.3rem' }}>
                   Shows as "{account.displayName}" · {account.smtpHost}:{account.smtpPort}
-                  {account.lastVerifiedUtc && ` · last worked ${new Date(account.lastVerifiedUtc).toLocaleString()}`}
+                  {account.lastVerifiedUtc && ` · last worked ${formatDateTime(account.lastVerifiedUtc)}`}
                 </div>
               </div>
 

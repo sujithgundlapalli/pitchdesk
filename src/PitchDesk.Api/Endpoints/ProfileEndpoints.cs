@@ -37,8 +37,7 @@ public static class ProfileEndpoints
                     p.Resume != null,
                     p.Resume!.FileName,
                     (int?)p.Resume!.SizeBytes,
-                    (DateTime?)p.Resume!.UpdatedUtc,
-                    p.CreatedUtc))
+                    (DateTimeOffset?)p.Resume!.UpdatedUtc))
                 .ToListAsync(ct);
 
             return Results.Ok(profiles);
@@ -67,7 +66,7 @@ public static class ProfileEndpoints
             await db.SaveChangesAsync(ct);
 
             return Results.Created($"/api/profiles/{profile.Id}",
-                new ProfileResponse(profile.Id, profile.Name, profile.IsDefault, 0, false, null, null, null, profile.CreatedUtc));
+                new ProfileResponse(profile.Id, profile.Name, profile.IsDefault, 0, false, null, null, null));
         });
 
         group.MapPut("/{id:guid}", async (
@@ -181,7 +180,7 @@ public static class ProfileEndpoints
             profile.Resume.ContentType = file.ContentType;
             profile.Resume.Content = bytes;
             profile.Resume.SizeBytes = bytes.Length;
-            profile.Resume.UpdatedUtc = DateTime.UtcNow;
+            profile.Resume.UpdatedUtc = DateTimeOffset.UtcNow;
 
             await db.SaveChangesAsync(ct);
 

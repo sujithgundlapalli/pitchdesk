@@ -44,10 +44,10 @@ public static class PositionEndpoints
                     EmailCount = db.SentEmails.Count(s => s.PositionId == p.Id && s.Status == SendStatus.Sent),
                     FirstContactedUtc = db.SentEmails
                         .Where(s => s.PositionId == p.Id && s.Status == SendStatus.Sent)
-                        .Min(s => (DateTime?)s.SentUtc),
+                        .Min(s => (DateTimeOffset?)s.SentUtc),
                     LastContactedUtc = db.SentEmails
                         .Where(s => s.PositionId == p.Id && s.Status == SendStatus.Sent)
-                        .Max(s => (DateTime?)s.SentUtc),
+                        .Max(s => (DateTimeOffset?)s.SentUtc),
                 })
                 .ToListAsync(ct);
 
@@ -55,7 +55,7 @@ public static class PositionEndpoints
             // that is the one actually needing attention.
             var ordered = rows
                 .OrderBy(r => r.Status)
-                .ThenBy(r => r.LastContactedUtc ?? DateTime.MinValue)
+                .ThenBy(r => r.LastContactedUtc ?? DateTimeOffset.MinValue)
                 .Select(r => new PositionResponse(
                     r.Id, r.Name, r.RecruiterEmail, r.ProfileId, r.ProfileName, r.Status.ToString(),
                     r.EmailCount, r.FirstContactedUtc, r.LastContactedUtc,
@@ -116,7 +116,7 @@ public static class PositionEndpoints
             if (position is null) return Results.NotFound();
 
             position.Status = PositionStatus.Closed;
-            position.ClosedUtc = DateTime.UtcNow;
+            position.ClosedUtc = DateTimeOffset.UtcNow;
             position.ClosingNote = string.IsNullOrWhiteSpace(request.Note)
                 ? null
                 : request.Note.Trim()[..Math.Min(request.Note.Trim().Length, 500)];

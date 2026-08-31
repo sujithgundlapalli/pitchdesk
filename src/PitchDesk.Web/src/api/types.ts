@@ -14,7 +14,6 @@ export interface Profile {
   resumeFileName: string | null
   resumeSizeBytes: number | null
   resumeUpdatedUtc: string | null
-  createdUtc: string
 }
 
 export interface Template {

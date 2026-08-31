@@ -1,22 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
+import { daysSince, formatDateTime } from '../api/datetime'
 import type { Position, PositionEmail } from '../api/types'
 import { Modal } from '../components/Modal'
 import { useToast } from '../components/Toast'
-
-const DAY_MS = 86_400_000
-
-function daysSince(iso: string | null): number | null {
-  if (!iso) return null
-  return Math.floor((Date.now() - new Date(iso).getTime()) / DAY_MS)
-}
-
-/** Stored in UTC, always shown in the viewer's own timezone. */
-function localDateTime(iso: string | null): string {
-  if (!iso) return '—'
-  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-}
 
 function ageLabel(iso: string | null): { text: string; tone: string } {
   const days = daysSince(iso)
@@ -162,7 +150,7 @@ export function Positions() {
                       {' · '}
                       {position.emailCount} email{position.emailCount === 1 ? '' : 's'}
                       {' · last '}
-                      {localDateTime(position.lastContactedUtc)}
+                      {formatDateTime(position.lastContactedUtc)}
                     </div>
                     {position.closingNote && (
                       <div className="small muted" style={{ marginTop: '0.3rem' }}>
@@ -215,7 +203,7 @@ export function Positions() {
                           <tbody>
                             {list.map((email) => (
                               <tr key={email.id}>
-                                <td className="small muted nowrap">{localDateTime(email.sentUtc)}</td>
+                                <td className="small muted nowrap">{formatDateTime(email.sentUtc)}</td>
                                 <td>
                                   {email.subject}
                                   <div className="row small" style={{ gap: '0.3rem', marginTop: '0.25rem' }}>

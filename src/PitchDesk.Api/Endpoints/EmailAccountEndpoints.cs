@@ -137,7 +137,7 @@ public static class EmailAccountEndpoints
 
                 await sender.VerifyAsync(credentials, ct);
 
-                account.LastVerifiedUtc = DateTime.UtcNow;
+                account.LastVerifiedUtc = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync(ct);
 
                 return Results.Ok(new { ok = true, verifiedUtc = account.LastVerifiedUtc });

@@ -55,7 +55,7 @@ Position 1───*  SentEmail           (nullable: most sends are untracked)
 | Email | nvarchar(256) UNIQUE | |
 | DisplayName | nvarchar(200) | |
 | IsActive | bit | admin can disable without deleting |
-| CreatedUtc / LastLoginUtc | datetime2 | |
+| CreatedUtc / LastLoginUtc | datetimeoffset | |
 
 Rows are created **lazily on first successful sign-in** (upsert from token claims). Admin status is not stored here — see §4.
 
@@ -70,7 +70,8 @@ Rows are created **lazily on first successful sign-in** (upsert from token claim
 | SmtpUsername | nvarchar(256) | usually same as EmailAddress |
 | PasswordCipher | varbinary(max) | AES-256-GCM: nonce ‖ tag ‖ ciphertext |
 | IsDefault | bit | at most one true per user, enforced in a transaction |
-| LastVerifiedUtc | datetime2 | set by "Test connection" |
+| LastVerifiedUtc | datetimeoffset | set by "Test connection" |
+| CreatedUtc | datetimeoffset | audit only, not exposed by the API |
 
 **The plaintext app password is never returned by any API.** Once saved it is write-only; the UI shows `••••••••` and offers Replace.
 
@@ -83,7 +84,8 @@ Rows are created **lazily on first successful sign-in** (upsert from token claim
 | ResumeFileName / ResumeContentType | nvarchar | |
 | ResumeContent | varbinary(max) | ≤ 10 MB, pdf/doc/docx only |
 | ResumeSizeBytes | int | |
-| ResumeUpdatedUtc | datetime2 | |
+| ResumeUpdatedUtc | datetimeoffset | |
+| CreatedUtc | datetimeoffset | audit only, not exposed by the API |
 
 One resume per profile, downloadable for review and replaceable by re-upload. A profile with no resume is legal — sends from it simply carry no attachment, and the compose screen warns you.
 
@@ -96,7 +98,7 @@ One resume per profile, downloadable for review and replaceable by re-upload. A 
 | Subject | nvarchar(300) | |
 | BodyHtml | nvarchar(max) | sanitised on write |
 | IsDefault | bit | at most one true per profile |
-| CreatedUtc / UpdatedUtc | | |
+| CreatedUtc / UpdatedUtc | datetimeoffset | CreatedUtc is audit only, not exposed by the API |
 
 ### SentEmail — deliberately lean
 Per decision #13: recipients, subject, identifiers, and a flag — **no body copy**.
@@ -107,7 +109,7 @@ That keeps duplicate detection exact and lets History show precisely which recip
 | Column | Type | Notes |
 |---|---|---|
 | Id | uniqueidentifier PK | |
-| UserId / EmailAccountId / ProfileId / TemplateId | FK | template FK nullable (template may be deleted later) |
+| UserId / EmailAccountId / ProfileId / TemplateId | FK | TemplateId is audit only, not exposed by the API — it traces a send to the exact template row, which the `TemplateName` snapshot cannot do after a rename |
 | ToAddresses / CcAddresses / BccAddresses | nvarchar(max) | normalised, semicolon-joined |
 | RecipientCount | int | for the daily-cap guard |
 | Subject | nvarchar(300) | as actually sent |
@@ -115,7 +117,7 @@ That keeps duplicate detection exact and lets History show precisely which recip
 | HadResume | bit | |
 | Status | tinyint | Sent / Failed |
 | ErrorMessage | nvarchar(1000) | null on success |
-| SentUtc | datetime2 | indexed with UserId |
+| SentUtc | datetimeoffset | indexed with UserId |
 
 Storage cost is roughly 1 KB per send — thousands of sends stay far inside the 32 GB free allowance.
 
@@ -129,8 +131,8 @@ Storage cost is roughly 1 KB per send — thousands of sends stay far inside the
 | Name | nvarchar(200) | friendly role name |
 | ProfileId | FK → Profile, nullable | provenance: what it was first pitched from. Never updated |
 | Status | tinyint | Open / Closed |
-| ClosedUtc / ClosingNote | | note is free text, up to 500 chars |
-| CreatedUtc | datetime2 | |
+| ClosedUtc / ClosingNote | datetimeoffset / nvarchar(500) | |
+| CreatedUtc | datetimeoffset | |
 
 **Both foreign keys out of `Position` are NO ACTION at the database level, not SET NULL.**
 `AppUsers` already cascades to `Positions` and to `Profiles`, so a `Profiles → Positions` cascade
@@ -151,7 +153,7 @@ Only *successful* sends count: a failed send is visible in the position's email 
 inflate the count or reset the staleness clock, because you did not actually reach anyone.
 
 ### AccessRequest — public signup queue
-`Id, Email, Note, Status (Pending/Approved/Rejected), RequestedUtc, HandledUtc, HandledByUserId, SourceIpHash`
+`Id, Email, Note, Status (Pending/Approved/Rejected), RequestedUtc, HandledUtc, HandledBy`
 
 ---
 
@@ -297,7 +299,29 @@ Single environment (production). No staging — a second environment would rough
 
 ---
 
-## 10. Security decisions
+## 10. Time
+
+**Every timestamp is a `DateTimeOffset` mapped to SQL Server `datetimeoffset`, always UTC, and
+rendered in the viewer's own timezone.** Property names keep the `Utc` suffix because that is what
+the values are.
+
+This is not stylistic. `datetime2` carries no offset, so EF returns `DateTimeKind.Unspecified`,
+`System.Text.Json` emits `"2026-08-30T18:21:41"` with no designator, and JavaScript parses a
+date-time string without one as **local time** — silently shifting every displayed timestamp by the
+viewer's offset. `DateTimeOffset` serialises as `"2026-08-30T18:21:41+00:00"`, which is unambiguous.
+
+The client formats through a single module, `src/api/datetime.ts`. Five screens each doing their own
+`new Date(x).toLocaleString()` is how one of them ends up quietly different from the rest.
+
+**Audit columns are retained even when nothing reads them.** `CreatedUtc` on every entity and
+`SentEmail.TemplateId` are deliberately *not* part of the API surface — there is no reason to ship
+bytes the client ignores — but they stay in the schema. "Not rendered in the UI" is not the same as
+"not useful": these are what let you reconstruct what actually happened when something looks wrong
+months later, and by then it is far too late to start recording them.
+
+---
+
+## 11. Security decisions
 
 These were not part of the original brief. Each came out of review or a live failure, and each is
 load-bearing — removing one reopens a real hole.
@@ -345,7 +369,7 @@ offers Replace, never Reveal. Decryption happens in memory at send time and is n
 
 ---
 
-## 11. Known limits, stated plainly
+## 12. Known limits, stated plainly
 
 - Gmail free accounts cap around 500 recipients per day. PitchDesk warns before you get there but cannot raise the ceiling.
 - Mail is sent by real SMTP from your own mailbox, so deliverability is your mailbox's reputation — which is the point, and is why a relay service was rejected.

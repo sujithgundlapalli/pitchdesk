@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
+import { formatDate } from '../api/datetime'
 import type { AccessRequest, AdminUser } from '../api/types'
 import { useToast } from '../components/Toast'
 
@@ -97,7 +98,7 @@ export function Admin() {
                   <tr key={request.id}>
                     <td className="mono">{request.email}</td>
                     <td className="small muted" style={{ maxWidth: 320 }}>{request.note ?? '—'}</td>
-                    <td className="small muted nowrap">{new Date(request.requestedUtc).toLocaleDateString()}</td>
+                    <td className="small muted nowrap">{formatDate(request.requestedUtc)}</td>
                     <td>
                       {request.status === 'Pending' && <span className="pill pill-warn">Pending</span>}
                       {request.status === 'Approved' && <span className="pill pill-success">Approved</span>}
@@ -155,8 +156,9 @@ export function Admin() {
                     </td>
                     <td>{user.profileCount}</td>
                     <td>{user.sentCount}</td>
+                    <td className="small muted nowrap">{formatDate(user.createdUtc)}</td>
                     <td className="small muted nowrap">
-                      {user.lastLoginUtc ? new Date(user.lastLoginUtc).toLocaleDateString() : 'never'}
+                      {user.lastLoginUtc ? formatDate(user.lastLoginUtc) : 'never'}
                     </td>
                     <td>
                       {user.isActive ? <span className="pill pill-success">Active</span> : <span className="pill pill-danger">Disabled</span>}
