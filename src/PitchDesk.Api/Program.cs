@@ -160,6 +160,7 @@ app.MapEmailAccountEndpoints();
 app.MapSendEndpoints();
 app.MapHistoryEndpoints();
 app.MapPositionEndpoints();
+app.MapBlockedDomainEndpoints();
 app.MapPublicEndpoints();
 app.MapAdminEndpoints();
 

@@ -13,6 +13,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<SentEmail> SentEmails => Set<SentEmail>();
     public DbSet<AccessRequest> AccessRequests => Set<AccessRequest>();
     public DbSet<Position> Positions => Set<Position>();
+    public DbSet<BlockedDomain> BlockedDomains => Set<BlockedDomain>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -123,6 +124,22 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
             e.HasIndex(x => new { x.UserId, x.Status });
             e.HasIndex(x => new { x.UserId, x.RecruiterEmail });
+        });
+
+        b.Entity<BlockedDomain>(e =>
+        {
+            e.ToTable("BlockedDomains");
+            e.HasKey(x => x.Id);
+            // 253 is the longest a fully qualified domain name can be.
+            e.Property(x => x.Domain).HasMaxLength(253).IsRequired();
+            e.Property(x => x.Note).HasMaxLength(300);
+
+            // Only one route from AppUsers to here, so an ordinary cascade is safe -
+            // unlike Positions, which needed ClientSetNull to avoid error 1785.
+            e.HasOne(x => x.User).WithMany()
+                .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+
+            e.HasIndex(x => new { x.UserId, x.Domain }).IsUnique();
         });
 
         b.Entity<AccessRequest>(e =>

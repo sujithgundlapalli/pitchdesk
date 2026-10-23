@@ -1,7 +1,7 @@
 import { NavLink, Outlet } from 'react-router-dom'
 import { signOut } from '../auth/msal'
 import { Logo } from './Logo'
-import { IconHistory, IconMail, IconPositions, IconProfiles, IconSend, IconShield, IconTemplates } from './Icons'
+import { IconBlocked, IconHistory, IconMail, IconPositions, IconProfiles, IconSend, IconShield, IconTemplates } from './Icons'
 import type { Me } from '../api/types'
 
 export function Layout({ me }: { me: Me }) {
@@ -29,6 +29,7 @@ export function Layout({ me }: { me: Me }) {
 
           <div className="nav-label" style={{ marginTop: '0.9rem' }}>Settings</div>
           <NavLink to="/app/senders"><IconMail /> Sender emails</NavLink>
+          <NavLink to="/app/blocked-domains"><IconBlocked /> Blocked domains</NavLink>
           {me.isAdmin && <NavLink to="/app/admin"><IconShield /> Admin</NavLink>}
         </nav>
 

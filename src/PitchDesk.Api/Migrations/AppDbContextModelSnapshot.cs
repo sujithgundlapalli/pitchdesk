@@ -17,7 +17,7 @@ namespace PitchDesk.Api.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.11")
+                .HasAnnotation("ProductVersion", "10.0.13")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -98,6 +98,35 @@ namespace PitchDesk.Api.Migrations
                         .IsUnique();
 
                     b.ToTable("AppUsers", (string)null);
+                });
+
+            modelBuilder.Entity("PitchDesk.Api.Domain.BlockedDomain", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Domain")
+                        .IsRequired()
+                        .HasMaxLength(253)
+                        .HasColumnType("nvarchar(253)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Domain")
+                        .IsUnique();
+
+                    b.ToTable("BlockedDomains", (string)null);
                 });
 
             modelBuilder.Entity("PitchDesk.Api.Domain.EmailAccount", b =>
@@ -383,6 +412,17 @@ namespace PitchDesk.Api.Migrations
                         .IsUnique();
 
                     b.ToTable("Templates", (string)null);
+                });
+
+            modelBuilder.Entity("PitchDesk.Api.Domain.BlockedDomain", b =>
+                {
+                    b.HasOne("PitchDesk.Api.Domain.AppUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("PitchDesk.Api.Domain.EmailAccount", b =>

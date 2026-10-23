@@ -76,12 +76,16 @@ public record SendPreflightResponse(
     IReadOnlyList<string> ValidAddresses,
     IReadOnlyList<string> InvalidAddresses,
     IReadOnlyList<DuplicateHit> Duplicates,
+    IReadOnlyList<BlockedHit> Blocked,
     int RecipientCount,
     int SentInLast24Hours,
     int DailyCap,
     bool OverCap);
 
 public record DuplicateHit(string Address, DateTimeOffset LastSentUtc, string ProfileName);
+
+/// <summary>A recipient that falls under a blocked domain, and the entry that caught it.</summary>
+public record BlockedHit(string Address, string Domain);
 
 public record SendFailure(string Address, string Error);
 
@@ -166,3 +170,17 @@ public record PositionEmail(
 public record ClosePositionRequest(string? Note);
 
 public record RenamePositionRequest(string Name);
+
+// ---------- blocked domains ----------
+public record BlockedDomainResponse(Guid Id, string Domain, string? Note, DateTimeOffset CreatedUtc);
+
+/// <summary>
+/// Domains is a free-text paste: commas, semicolons or newlines, the same shapes
+/// AddressList accepts, because that is how a list arrives.
+/// </summary>
+public record BlockedDomainRequest(string Domains, string? Note);
+
+public record BlockedDomainAddResult(
+    IReadOnlyList<BlockedDomainResponse> Added,
+    IReadOnlyList<string> AlreadyBlocked,
+    IReadOnlyList<string> Rejected);

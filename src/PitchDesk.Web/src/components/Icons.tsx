@@ -34,3 +34,7 @@ export const IconPaperclip = () => (
 export const IconPositions = () => (
   <svg viewBox="0 0 24 24" {...base}><path d="M4 7h16v13H4z" /><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2" /><path d="M4 12h16" /></svg>
 )
+
+export const IconBlocked = () => (
+  <svg viewBox="0 0 24 24" {...base}><circle cx="12" cy="12" r="9" /><path d="m5.6 5.6 12.8 12.8" /></svg>
+)

@@ -7,6 +7,7 @@ import { Layout } from './components/Layout'
 import { Logo } from './components/Logo'
 import { ToastProvider } from './components/Toast'
 import { Admin } from './pages/Admin'
+import { BlockedDomains } from './pages/BlockedDomains'
 import { Compose } from './pages/Compose'
 import { History } from './pages/History'
 import { Landing } from './pages/Landing'
@@ -93,6 +94,7 @@ export function App() {
                 <Route path="positions" element={<Positions />} />
                 <Route path="history" element={<History />} />
                 <Route path="senders" element={<Senders />} />
+                <Route path="blocked-domains" element={<BlockedDomains />} />
                 <Route
                   path="admin"
                   element={state.me.isAdmin ? <Admin /> : <Navigate to="/app/compose" replace />}

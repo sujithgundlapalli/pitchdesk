@@ -45,10 +45,16 @@ export interface DuplicateHit {
   profileName: string
 }
 
+export interface BlockedHit {
+  address: string
+  domain: string
+}
+
 export interface SendPreflight {
   validAddresses: string[]
   invalidAddresses: string[]
   duplicates: DuplicateHit[]
+  blocked: BlockedHit[]
   recipientCount: number
   sentInLast24Hours: number
   dailyCap: number
@@ -137,4 +143,17 @@ export interface PositionEmail {
   errorMessage: string | null
   wasEdited: boolean
   hadResume: boolean
+}
+
+export interface BlockedDomain {
+  id: string
+  domain: string
+  note: string | null
+  createdUtc: string
+}
+
+export interface BlockedDomainAddResult {
+  added: BlockedDomain[]
+  alreadyBlocked: string[]
+  rejected: string[]
 }

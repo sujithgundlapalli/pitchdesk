@@ -186,3 +186,28 @@ public class AccessRequest
     public DateTimeOffset? HandledUtc { get; set; }
     public string? HandledBy { get; set; }
 }
+
+/// <summary>
+/// A domain this user will never email again.
+///
+/// Account-wide by design: it outranks every profile, template, position and sender
+/// address. A do-not-contact list that only held for one profile would be worse than
+/// none, because you would believe you were covered.
+/// </summary>
+public class BlockedDomain
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserId { get; set; }
+    public AppUser? User { get; set; }
+
+    /// <summary>
+    /// Lowercase, no leading "@" or ".". Matches itself and any subdomain, so blocking
+    /// "acme.com" also stops "careers.acme.com".
+    /// </summary>
+    public string Domain { get; set; } = string.Empty;
+
+    /// <summary>Why it was blocked. Nothing reads it but the person who wrote it.</summary>
+    public string? Note { get; set; }
+
+    public DateTimeOffset CreatedUtc { get; set; } = DateTimeOffset.UtcNow;
+}

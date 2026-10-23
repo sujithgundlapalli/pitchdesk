@@ -44,6 +44,7 @@ Profile  1───*  Template            (one flagged IsDefault at any time)
 AppUser  1───*  SentEmail           (send log, metadata only)
 AppUser  1───*  Position            (one recruiter × one role)
 Position 1───*  SentEmail           (nullable: most sends are untracked)
+AppUser  1───*  BlockedDomain       (account-wide do-not-contact list)
                 AccessRequest       (standalone; public signup queue)
 ```
 
@@ -152,6 +153,23 @@ anything writes outside the happy path, and the correlated subqueries cost nothi
 Only *successful* sends count: a failed send is visible in the position's email list but does not
 inflate the count or reset the staleness clock, because you did not actually reach anyone.
 
+### BlockedDomain — the do-not-contact list
+
+| Column | Type | Notes |
+|---|---|---|
+| Id | uniqueidentifier PK | |
+| UserId | FK → AppUser | cascade delete |
+| Domain | nvarchar(253) | lowercase, no leading `@` or `.`; unique per user. 253 is the longest an FQDN can be |
+| Note | nvarchar(300), nullable | why it was blocked; nothing reads it but the person who wrote it |
+| CreatedUtc | datetimeoffset | |
+
+**Per user, and account-wide within that user.** It outranks every profile, template,
+position and sender address. A do-not-contact list scoped to one profile would be worse
+than none, because you would believe you were covered.
+
+Only one route from `AppUsers` reaches this table, so an ordinary cascade is safe here —
+unlike `Positions`, which needed `ClientSetNull` to avoid error 1785.
+
 ### AccessRequest — public signup queue
 `Id, Email, Note, Status (Pending/Approved/Rejected), RequestedUtc, HandledUtc, HandledBy`
 
@@ -169,6 +187,7 @@ inflate the count or reset the staleness clock, because you did not actually rea
 - **EmailAssist** — the compose screen (§5)
 - **Positions** — tracked roles, stalest first, with never-sent at the very top. Expandable to the full email list, with follow-up, rename and close-with-note
 - **History** — sent log, filterable by profile and date, with an "already contacted" lookup by address
+- **Blocked domains** — the do-not-contact list. Paste domains in, remove them, see when and why each was added
 - **Admin** (admins only) — pending access requests, provisioning checklist, user list with enable/disable
 
 Adding Profiles, History and Admin to the original two-tab menu was confirmed in requirements review.
@@ -222,6 +241,59 @@ Compose screen inputs: sender email account · profile · template · TO / CC / 
 - **25 TO recipients per send.** Each gets its own message with a pause between, so a batch is bounded to keep the request inside the ingress timeout — 25 takes roughly a minute.
 - Duplicate warning: if any recipient was emailed by this user in the last 30 days, the UI says so and asks for confirmation — it does not block.
 - HTML body sanitised server-side before send and before storage.
+- **Blocked domains are a hard stop.** No acknowledgement, no "send anyway" — see below.
+
+---
+
+## 5a. Blocked domains
+
+A per-user list of domains that must never be emailed again. It is the one rule in the
+app with no override.
+
+**Matching is on a label boundary.** Blocking `acme.com` blocks `acme.com` and
+`careers.acme.com`, and deliberately does not block `notacme.com` — a plain suffix test
+would catch the third one too, and a do-not-contact list that silently over-blocks is a
+different bug from one that under-blocks but no less wrong.
+
+**Input is forgiving, storage is strict.** `DomainBlocklist.Normalize` accepts what people
+actually paste — a whole address out of a mail client, a careers URL out of the address
+bar, a bare domain — and reduces each to the domain, lowercased, with scheme, path, port,
+local-part and trailing dot removed. Anything that is not a plausible domain after that is
+reported back as rejected rather than stored. Shape is checked; DNS is not, because people
+block companies that are about to stop existing and a settings form should not make a
+network call.
+
+**Enforced on the server, not in the browser.** `POST /api/send` re-checks every recipient
+and refuses the whole send. The compose screen disabling its button is a courtesy; this is
+the control. Same reasoning as the duplicate confirmation in §11.
+
+**It covers follow-ups.** Blocking a domain stops the conversations already under way, not
+just new ones — otherwise the list would mean "no new recruiters at this company", which
+is not what anyone means by blocking it. Positions whose recruiter is covered show a
+Blocked badge and their Follow-up button is disabled, so the UI never offers an action the
+API will refuse.
+
+**One matching implementation, used twice.** `DomainBlocklist` is pure functions with no
+database dependency, so the preflight check and the send guard run identical logic. Two
+implementations would eventually disagree, and the one that mattered would be the lenient
+one.
+
+### Pruning the already-contacted list
+
+The duplicate warning tells you who has heard from you recently; on a pasted list of forty
+addresses, acting on that by hand is the slow part. Compose offers one-click removal of
+everyone contacted within the last 2, 3, 4, 5 or 10 **working days**, each button showing
+how many it would take out.
+
+- **Working days, counting today as the first.** On a Monday, "2d" covers Monday and
+  Friday, so the window spans the whole weekend. Saturdays and Sundays never count.
+- **Resolved in the viewer's timezone**, like the History date filters — "the last two
+  working days" is a claim about your calendar, not UTC's.
+- **No holiday calendar.** That would need a country, and a wrong one is worse than none.
+- **Removes from To only**, leaving Cc and Bcc alone, and the buttons are hidden on a
+  follow-up, where the duplicate gate is suppressed by design anyway.
+- Purely client-side: `preflight` already returns each duplicate's `lastSentUtc`, so no
+  extra round trip and no new endpoint.
 
 ---
 
@@ -337,6 +409,11 @@ admin (see SETUP.md §4).
 `RemoteIpAddress` is the proxy's address and identical for every visitor. Without this the public
 rate limiter partitions on a constant key, and the signup form throttles all visitors together at
 five requests per fifteen minutes — the first five submissions of any window lock everyone else out.
+
+**The blocked-domain check runs server-side and has no override.** The compose screen
+disables Send and offers "Remove all blocked", but `POST /api/send` re-checks and refuses.
+A client-side-only blocklist is a suggestion, and the one case where it would be bypassed
+is the one where someone is in a hurry.
 
 **Duplicate detection matches whole addresses.** Recipient lists are stored semicolon-joined; a
 substring check made `a@x.com` collide with a stored `ba@x.com`.

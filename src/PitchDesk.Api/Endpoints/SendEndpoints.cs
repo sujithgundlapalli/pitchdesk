@@ -34,6 +34,17 @@ public static class SendEndpoints
             var invalid = to.Invalid.Concat(cc.Invalid).Concat(bcc.Invalid)
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
+            var blockedDomains = await db.BlockedDomains
+                .Where(d => d.UserId == me.User.Id)
+                .Select(d => d.Domain)
+                .ToListAsync(ct);
+
+            var blocked = all
+                .Select(address => new { address, domain = DomainBlocklist.MatchFor(address, blockedDomains) })
+                .Where(x => x.domain is not null)
+                .Select(x => new BlockedHit(x.address, x.domain!))
+                .ToList();
+
             var since = DateTimeOffset.UtcNow.AddDays(-options.DuplicateLookbackDays);
 
             // Recipient lists are stored as one string, so pull the recent window back
@@ -66,7 +77,7 @@ public static class SendEndpoints
                 .SumAsync(s => (int?)s.RecipientCount, ct) ?? 0;
 
             return Results.Ok(new SendPreflightResponse(
-                all, invalid, duplicates, all.Count, sentToday,
+                all, invalid, duplicates, blocked, all.Count, sentToday,
                 options.DailyRecipientCap,
                 sentToday + all.Count > options.DailyRecipientCap));
         });
@@ -109,6 +120,31 @@ public static class SendEndpoints
             if (badOnes.Count > 0)
                 return Results.ValidationProblem(ProfileEndpoints.Problem("to",
                     $"These do not look like email addresses: {string.Join(", ", badOnes)}"));
+
+            // Blocked domains are a hard stop with no "send anyway", and they are checked here
+            // rather than only in the browser. The compose screen disables the button, but a
+            // disabled button is a hint; this is the control. It applies to follow-ups too:
+            // blocking a domain has to mean the conversation stops, including one already
+            // under way, or the list does not mean anything.
+            var blocklist = await db.BlockedDomains
+                .Where(d => d.UserId == me.User.Id)
+                .Select(d => d.Domain)
+                .ToListAsync(ct);
+
+            if (blocklist.Count > 0)
+            {
+                var hits = to.Valid.Concat(cc.Valid).Concat(bcc.Valid)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Select(address => new { address, domain = DomainBlocklist.MatchFor(address, blocklist) })
+                    .Where(x => x.domain is not null)
+                    .ToList();
+
+                if (hits.Count > 0)
+                    return Results.ValidationProblem(ProfileEndpoints.Problem("to",
+                        "These are on your blocked list: " +
+                        string.Join(", ", hits.Select(h => $"{h.address} ({h.domain})")) +
+                        ". Remove them, or unblock the domain in Settings."));
+            }
 
             if (string.IsNullOrWhiteSpace(request.Subject))
                 return Results.ValidationProblem(ProfileEndpoints.Problem("subject", "The subject cannot be empty."));

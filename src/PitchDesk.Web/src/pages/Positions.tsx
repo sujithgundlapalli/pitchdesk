@@ -2,13 +2,27 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { daysSince, formatDateTime } from '../api/datetime'
-import type { Position, PositionEmail } from '../api/types'
+import type { BlockedDomain, Position, PositionEmail } from '../api/types'
 import { Modal } from '../components/Modal'
 import { useToast } from '../components/Toast'
 
 /** A position with its derived staleness, so every column sorts off the same shape. */
 interface Row extends Position {
   daysAgo: number | null
+  /** The blocked-list entry covering this recruiter, if any. */
+  blockedBy: string | null
+}
+
+/**
+ * Matches the server's rule in DomainBlocklist: equal, or a subdomain on a label
+ * boundary. A plain endsWith would make "acme.com" block "notacme.com" as well.
+ */
+function blockedDomainFor(address: string, domains: string[]): string | null {
+  const at = address.lastIndexOf('@')
+  if (at < 0) return null
+
+  const host = address.slice(at + 1).trim().replace(/\.+$/, '').toLowerCase()
+  return domains.find((d) => host === d || host.endsWith('.' + d)) ?? null
 }
 
 type SortKey = keyof Pick<
@@ -67,6 +81,7 @@ export function Positions() {
   const [sortDesc, setSortDesc] = useState(true)
 
   const [positions, setPositions] = useState<Position[] | null>(null)
+  const [blockedDomains, setBlockedDomains] = useState<string[]>([])
   const [expanded, setExpanded] = useState<string | null>(null)
   const [emails, setEmails] = useState<Record<string, PositionEmail[]>>({})
 
@@ -90,13 +105,30 @@ export function Positions() {
     void load()
   }, [load])
 
+  // Loaded so the table can say up front that a follow-up will be refused, rather than
+  // letting the user write one and meet the error on send.
+  useEffect(() => {
+    void (async () => {
+      try {
+        setBlockedDomains((await api<BlockedDomain[]>('/api/blocked-domains')).map((d) => d.domain))
+      } catch {
+        // A badge is a courtesy; the server is what actually enforces this.
+      }
+    })()
+  }, [])
+
   const rows = useMemo<Row[]>(() => {
-    const withAge: Row[] = (positions ?? []).map((p) => ({ ...p, daysAgo: daysSince(p.lastContactedUtc) }))
+    const withAge: Row[] = (positions ?? []).map((p) => ({
+      ...p,
+      daysAgo: daysSince(p.lastContactedUtc),
+      blockedBy: blockedDomainFor(p.recruiterEmail, blockedDomains),
+    }))
 
     const term = search.trim().toLowerCase()
     const filtered = term
       ? withAge.filter((row) =>
-          [row.name, row.recruiterEmail, row.profileName, row.status, row.closingNote, ageText(row.daysAgo)]
+          [row.name, row.recruiterEmail, row.profileName, row.status, row.closingNote,
+           ageText(row.daysAgo), row.blockedBy ? 'blocked' : null]
             .some((field) => (field ?? '').toString().toLowerCase().includes(term)),
         )
       : withAge
@@ -108,7 +140,7 @@ export function Positions() {
       const result = left < right ? -1 : 1
       return sortDesc ? -result : result
     })
-  }, [positions, search, sortKey, sortDesc])
+  }, [positions, blockedDomains, search, sortKey, sortDesc])
 
   function toggleSort(key: SortKey) {
     if (key === sortKey) {
@@ -247,7 +279,16 @@ export function Positions() {
                 <Fragment key={row.id}>
                   <tr>
                     <td><strong>{row.name}</strong></td>
-                    <td className="mono small">{row.recruiterEmail}</td>
+                    <td className="mono small">
+                      {row.recruiterEmail}
+                      {row.blockedBy && (
+                        <div style={{ marginTop: '0.2rem' }}>
+                          <span className="pill pill-danger" title={`${row.blockedBy} is on your blocked list`}>
+                            Blocked
+                          </span>
+                        </div>
+                      )}
+                    </td>
                     <td className="small muted">{row.profileName ?? '—'}</td>
                     <td style={{ textAlign: 'right' }}>{row.emailCount}</td>
                     <td className="small muted nowrap">{formatDateTime(row.lastContactedUtc)}</td>
@@ -268,6 +309,8 @@ export function Positions() {
                           <>
                             <button
                               className="btn btn-sm btn-primary"
+                              disabled={Boolean(row.blockedBy)}
+                              title={row.blockedBy ? `${row.blockedBy} is on your blocked list` : undefined}
                               onClick={() => navigate(`/app/compose?position=${row.id}`)}
                             >
                               Follow up

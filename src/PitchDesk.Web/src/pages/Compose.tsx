@@ -1,10 +1,37 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, ApiError } from '../api/client'
-import { formatDate } from '../api/datetime'
+import { formatDate, workingDaysAgo } from '../api/datetime'
 import type { EmailAccount, Position, Profile, SendPreflight, SendResult, Template } from '../api/types'
 import { RichTextEditor } from '../components/RichTextEditor'
 import { useToast } from '../components/Toast'
+
+/** The same characters the server splits recipient lists on. */
+const SEPARATORS = /[,;\n\r\t]+/
+
+/** The bare address inside a piece of a recipient list, which may be "Name <a@b.com>". */
+function addressIn(piece: string): string {
+  const angled = /<([^>]+)>/.exec(piece)
+  return (angled ? angled[1] : piece).trim().toLowerCase()
+}
+
+/**
+ * Rewrites a recipient field with some addresses taken out, leaving everything else as
+ * typed. Splitting on exactly the characters the server splits on means what disappears
+ * from the box is exactly what the server would have parsed.
+ */
+function withoutAddresses(raw: string, remove: Set<string>): string {
+  const kept = raw
+    .split(SEPARATORS)
+    .map((piece) => piece.trim())
+    .filter((piece) => piece.length > 0 && !remove.has(addressIn(piece)))
+
+  // Keep one-per-line if that is how it was pasted, otherwise a comma list.
+  return kept.join(/[\n\r]/.test(raw) ? '\n' : ', ')
+}
+
+/** Working-day windows offered as one-click pruning of the already-contacted list. */
+const PRUNE_WINDOWS = [2, 3, 4, 5, 10]
 
 export function Compose() {
   const toast = useToast()
@@ -152,6 +179,44 @@ export function Compose() {
     setDuplicatesAcknowledged(false)
   }, [to, cc, bcc])
 
+  // Blocked recipients are a hard stop: no acknowledge, no "send anyway". The server
+  // refuses them too, so this only saves a round trip.
+  const blockedAddresses = useMemo(
+    () => new Set((preflight?.blocked ?? []).map((hit) => hit.address.toLowerCase())),
+    [preflight],
+  )
+
+  /** Lowercase addresses currently sitting in the To box, so pruning never touches Cc or Bcc. */
+  const toAddresses = useMemo(
+    () => new Set(to.split(SEPARATORS).map(addressIn).filter((x) => x.includes('@'))),
+    [to],
+  )
+
+  /** Already-contacted addresses in To whose last send falls inside the last `days` working days. */
+  const duplicatesWithin = useCallback(
+    (days: number): string[] => {
+      const cutoff = workingDaysAgo(days).getTime()
+      return (preflight?.duplicates ?? [])
+        .filter((hit) => toAddresses.has(hit.address.toLowerCase()))
+        .filter((hit) => new Date(hit.lastSentUtc).getTime() >= cutoff)
+        .map((hit) => hit.address.toLowerCase())
+    },
+    [preflight, toAddresses],
+  )
+
+  function removeBlocked() {
+    setTo(withoutAddresses(to, blockedAddresses))
+    setCc(withoutAddresses(cc, blockedAddresses))
+    setBcc(withoutAddresses(bcc, blockedAddresses))
+  }
+
+  function pruneTo(days: number) {
+    const going = duplicatesWithin(days)
+    if (going.length === 0) return
+    setTo(withoutAddresses(to, new Set(going)))
+    toast.show(`Removed ${going.length} address${going.length === 1 ? '' : 'es'} contacted in the last ${days} working days.`)
+  }
+
   // A follow-up is deliberately a repeat contact, so the duplicate gate must not fire -
   // otherwise every single follow-up would need two clicks for no reason.
   const hasUnacknowledgedDuplicates =
@@ -164,6 +229,7 @@ export function Compose() {
     (!needsFollowUp || Boolean(positionName.trim())) &&
     (preflight?.validAddresses.length ?? 0) > 0 &&
     (preflight?.invalidAddresses.length ?? 0) === 0 &&
+    (preflight?.blocked.length ?? 0) === 0 &&
     !preflight?.overCap &&
     !sending
 
@@ -285,6 +351,9 @@ export function Compose() {
                 {preflight.duplicates.length > 0 && !followUp && (
                   <span className="pill pill-warn">{preflight.duplicates.length} already contacted</span>
                 )}
+                {preflight.blocked.length > 0 && (
+                  <span className="pill pill-danger">{preflight.blocked.length} blocked</span>
+                )}
                 {(followUp || needsFollowUp) && <span className="pill pill-accent">Tracked</span>}
               </>
             ) : (
@@ -378,6 +447,34 @@ export function Compose() {
               </div>
             )}
 
+            {preflight.blocked.length > 0 && (
+              <div className="notice notice-error">
+                <div><strong>Blocked — these cannot be sent to:</strong></div>
+                <div style={{ marginTop: '0.3rem' }}>
+                  {preflight.blocked.map((hit) => (
+                    <span key={hit.address} className="mono" style={{ marginRight: '0.6rem' }}>
+                      {hit.address} <span className="muted">({hit.domain})</span>
+                    </span>
+                  ))}
+                </div>
+                <div className="row" style={{ marginTop: '0.5rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  {followUp ? (
+                    <span className="small">
+                      This position's recruiter is on your blocked list. Unblock the domain in{' '}
+                      <Link to="/app/blocked-domains">Blocked domains</Link> to continue the thread.
+                    </span>
+                  ) : (
+                    <>
+                      <button className="btn btn-sm btn-danger" onClick={removeBlocked}>
+                        Remove all blocked
+                      </button>
+                      <Link className="btn btn-sm btn-ghost" to="/app/blocked-domains">Manage list</Link>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+
             {preflight.duplicates.length > 0 && !followUp && (
               <div className="notice notice-warn">
                 <strong>Already contacted:</strong>{' '}
@@ -387,6 +484,25 @@ export function Compose() {
                   </span>
                 ))}
                 {duplicatesAcknowledged && <em> — acknowledged, sending anyway.</em>}
+
+                <div className="row" style={{ marginTop: '0.55rem', gap: '0.35rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span className="small">Remove from To, contacted in the last</span>
+                  {PRUNE_WINDOWS.map((days) => {
+                    const count = duplicatesWithin(days).length
+                    return (
+                      <button
+                        key={days}
+                        className="btn btn-sm"
+                        disabled={count === 0}
+                        title={`Remove ${count} address${count === 1 ? '' : 'es'} contacted in the last ${days} working days`}
+                        onClick={() => pruneTo(days)}
+                      >
+                        {days}d{count > 0 ? ` (${count})` : ''}
+                      </button>
+                    )
+                  })}
+                  <span className="small muted">working days — weekends do not count</span>
+                </div>
               </div>
             )}
           </div>
@@ -480,11 +596,13 @@ export function Compose() {
         )}
 
         <div className="small muted">
-          {hasUnacknowledgedDuplicates
-            ? 'Press send once to confirm the duplicates, again to go ahead.'
-            : (preflight?.validAddresses.length ?? 0) > 3
-              ? 'Sent one at a time with a short pause between each, so this takes a minute or two. Leave the page open.'
-              : 'Send a copy to yourself first by putting your own address in To.'}
+          {(preflight?.blocked.length ?? 0) > 0
+            ? 'Remove the blocked recipients before sending. There is no override.'
+            : hasUnacknowledgedDuplicates
+              ? 'Press send once to confirm the duplicates, again to go ahead.'
+              : (preflight?.validAddresses.length ?? 0) > 3
+                ? 'Sent one at a time with a short pause between each, so this takes a minute or two. Leave the page open.'
+                : 'Send a copy to yourself first by putting your own address in To.'}
         </div>
       </div>
     </>
